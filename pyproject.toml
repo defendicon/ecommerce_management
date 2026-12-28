@@ -1,0 +1,14 @@
+[build-system]
+requires = ["flit_core>=3.9,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "ecommerce_management"
+version = "0.1.0"
+description = "Manual Shopify invoicing and PostEx COD review for ERPNext"
+requires-python = ">=3.11"
+dependencies = ["openpyxl>=3.1"]
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.0.0,<17.0.0"
+erpnext = ">=16.0.0,<17.0.0"

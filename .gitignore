@@ -1,0 +1,12 @@
+*.xlsx
+*.csv
+*.pdf
+*.webp
+*.png
+*.jpg
+.env*
+site_config.json
+*.log
+__pycache__/
+.venv/
+*.egg-info/
