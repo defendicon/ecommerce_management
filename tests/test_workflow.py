@@ -27,7 +27,7 @@ class Voucher(unittest.TestCase):
         self.db.db.get_value.side_effect = lambda dt, *a, **kw: "PKR" if dt == "Account" else None
         self.docs = {("Company", "Co"): NS(default_currency="PKR")}
         for name in ("Cash", "IT", "ST", "Fee"):
-            self.docs["Account", name] = NS(name=name, account_currency="PKR", company="Co",
+            self.docs["Account", name] = NS(name=name, disabled=0, is_group=0, account_currency="PKR", company="Co",
                                             account_type="Cash" if name=="Cash" else "")
         for cn in ("A", "B", "C"):
             self.docs["EC Shipment", cn] = NS(invoice=cn, cod=500, fee=200, terms="Credit",

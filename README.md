@@ -1,4 +1,4 @@
-# Ecommerce Management • 0.2.1
+# Ecommerce Management • 0.2.2
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
@@ -26,3 +26,13 @@ On an isolated v16 bench with ERPNext and no outbound integrations, install the 
 This exercises real submission, GL totals, invoice outstanding and cancellation under a savepoint. Use a disposable site because integrations and other external effects cannot be rolled back. Remove test configuration afterwards. Also test duplicate submissions from separate sessions, denied roles, return stock, XLSX exceptions and merchant status changes before rollout.
 
 Keep personal data, statements, credentials and site configurations outside version control.
+
+## Account Setup
+
+Choose the company, customer and cost center in EC Settings. Use Account Setup for each
+receipt, courier, income withholding and sales withholding account. Use existing is the
+default. Creating a new PKR ledger requires native Account creation permission, an active
+parent group and explicit confirmation. The new Account is saved immediately. Save the
+settings separately to apply its mapping. Reuse existing accounts where suitable.
+Do not infer tax treatment or prior invoice allocation from a payment total alone.
+Setup never posts a voucher or changes past payments.

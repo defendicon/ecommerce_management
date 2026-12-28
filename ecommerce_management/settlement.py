@@ -5,6 +5,7 @@ from decimal import Decimal
 import frappe
 from frappe.utils import getdate
 
+from .accounts import check_ledger
 from .review import money, preview
 
 
@@ -90,8 +91,10 @@ def post(doc):
         frappe.throw("Payment posting is disabled in EC Settings. Save as draft.")
     cfg, debtors = calculate(doc)
     receipt = frappe.get_doc("Account", cfg.receipt_account)
-    if receipt.account_type not in ("Bank", "Cash") or receipt.company != cfg.company:
-        frappe.throw("Select a cash or bank account for this company.")
+    try:
+        check_ledger("receipt_account", receipt, cfg.company)
+    except ValueError as error:
+        frappe.throw(str(error))
     pe = frappe.new_doc("Payment Entry")
     pe.update(dict(company=cfg.company, payment_type="Receive", party_type="Customer",
                    party=cfg.customer, posting_date=doc.posting_date, reference_no=doc.payment_id,
@@ -104,15 +107,17 @@ def post(doc):
     for row in doc.collections:
         pe.append("references", dict(reference_doctype="Sales Invoice",
                                      reference_name=row.invoice, allocated_amount=row.amount))
-    for account, amount in ((cfg.income_wh_account, doc.income_wh),
-                            (cfg.sales_wh_account, doc.sales_wh), (cfg.booking_account, doc.cutting)):
+    for field, amount in (("income_wh_account", doc.income_wh),
+                          ("sales_wh_account", doc.sales_wh), ("booking_account", doc.cutting)):
         if amount:
+            account = getattr(cfg, field)
             if not account:
                 frappe.throw("Configure each deduction account in EC Settings.")
             ledger = frappe.get_doc("Account", account)
-            if (ledger.company != cfg.company or ledger.account_currency != "PKR"
-                    or ledger.account_type in ("Payable", "Receivable", "Bank", "Cash")):
-                frappe.throw("Invalid deduction account.")
+            try:
+                check_ledger(field, ledger, cfg.company)
+            except ValueError as error:
+                frappe.throw(str(error))
             pe.append("deductions", dict(account=account, cost_center=cfg.cost_center, amount=amount))
     pe.insert()
     if (pe.difference_amount or pe.unallocated_amount or money(pe.total_allocated_amount) != money(doc.gross)
