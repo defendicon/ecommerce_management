@@ -1,6 +1,14 @@
-# Ecommerce Management • 0.3.0
+# Ecommerce Management • 0.3.1
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+
+## 0.3.1 previously recorded courier fees
+
+Use Already Accounted only after checking the booking slip and the submitted Journal Entry
+against the actual courier payment. The reference is locked with the shipment. The fee
+stays visible but cannot be deducted again. COD collection remains independent.
+The reference check limits linked fees to the recorded net debit on the configured
+booking account. A matching total alone cannot identify a parcel or prove payment.
 
 ## 0.3.0 manual courier selection
 

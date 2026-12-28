@@ -8,7 +8,7 @@ frappe.ui.form.on("EC Settlement", {
     setup(frm) {
         for (const table of ["collections", "cuttings"]) {
             frm.set_query("shipment", table, () => ({filters: {courier: frm.doc.courier || "",
-                terms: ["!=", "Historical"]}}));
+                terms: table === "cuttings" ? "Credit" : ["!=", "Historical"]}}));
         }
     },
     refresh(frm) {

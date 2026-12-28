@@ -48,8 +48,16 @@
       "fieldname": "terms",
       "label": "Terms",
       "fieldtype": "Select",
-      "options": "\nCredit\nPaid at booking\nHistorical",
+      "options": "\nCredit\nPaid at booking\nHistorical\nAlready Accounted",
       "reqd": 1
+    },
+    {
+      "fieldname": "booking_journal",
+      "fieldtype": "Link",
+      "options": "Journal Entry",
+      "label": "Booking Journal Entry",
+      "depends_on": "eval:doc.terms==\"Already Accounted\"",
+      "mandatory_depends_on": "eval:doc.terms==\"Already Accounted\""
     },
     {
       "fieldname": "fee",
@@ -131,6 +139,7 @@
     "booking_date",
     "cod",
     "terms",
+    "booking_journal",
     "fee",
     "status",
     "checked_at",

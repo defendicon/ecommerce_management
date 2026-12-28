@@ -51,6 +51,14 @@ class Booking(TestCase):
             self.api.book(**self.args)
         self.sale.save.assert_not_called()
 
+    def test_reference_required(self):
+        args = dict(self.args, terms="Already Accounted")
+        with self.assertRaises(ValueError):
+            self.api.book(**args)
+        self.sale.save.assert_not_called()
+        self.api.book(**args, booking_journal="JV1")
+        self.assertEqual(self.db.new_doc.return_value.update.call_args.args[0]["booking_journal"], "JV1")
+
     def test_zero(self):
         self.api.book(**(self.args | dict(cod=0, fee=0, terms="Paid at booking")))
         self.assertEqual(self.sale.custom_ec_terms, "Paid at booking")

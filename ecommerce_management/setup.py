@@ -27,7 +27,7 @@ def install():
         field = dict(fieldname=name, label=label, fieldtype=kind, insert_after=previous,
                      no_copy=1, in_standard_filter=int(kind == "Data"))
         if key == "terms":
-            field["options"] = "\nCredit\nPaid at booking"
+            field["options"] = "\nCredit\nPaid at booking\nAlready Accounted"
         if key in ("cn", "fee", "terms"):
             field["allow_on_submit"] = 1
         fields.append(field)
@@ -70,6 +70,9 @@ def verify_install():
             raise RuntimeError("Refresh EC invoice fields with ecommerce_management.setup.install")
     if not frappe.get_meta("EC Shipment").has_field("historical_review"):
         raise RuntimeError("Reload the EC Shipment DocType")
+    if (not frappe.get_meta("EC Shipment").has_field("booking_journal")
+            or "Already Accounted" not in meta.get_field("custom_ec_terms").options.splitlines()):
+        raise RuntimeError("Refresh EC Shipment and Sales Invoice fields")
     cfg = frappe.get_single("EC Settings")
     for kind in ("EC Shipment", "EC Settlement", "EC Booking Review"):
         if not frappe.get_meta(kind).has_field("courier") or frappe.db.exists(kind, {"courier": ["is", "not set"]}):

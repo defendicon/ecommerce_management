@@ -61,7 +61,12 @@
                 {fieldtype: "Date", fieldname: "booking_date", label: __("Booking date"), reqd: 1,
                     default: frappe.datetime.get_today()},
                 {fieldtype: "Select", fieldname: "terms", label: __("Booking terms"), reqd: 1,
-                    options: "Credit\nPaid at booking", default: doc.custom_ec_terms || "Credit"},
+                    options: "Credit\nPaid at booking\nAlready Accounted", default: doc.custom_ec_terms || "Credit"},
+                {fieldtype: "Link", fieldname: "booking_journal", label: __("Booking Journal Entry"),
+                    options: "Journal Entry", depends_on: 'eval:doc.terms=="Already Accounted"',
+                    mandatory_depends_on: 'eval:doc.terms=="Already Accounted"',
+                    get_query: () => ({filters: {company: doc.company, docstatus: 1}}),
+                    description: __("Verify the original slip. This fee will be excluded from cuttings.")},
                 {fieldtype: "Currency", fieldname: "fee", label: __("Actual booking charges (PKR)"),
                     reqd: 1, default: doc.custom_ec_fee || 0, precision: 2},
                 {fieldtype: "Currency", fieldname: "cod", label: __("COD on slip (PKR)"),
@@ -74,7 +79,12 @@
             primary_action(values) {
                 const args = {invoice: doc.name, courier: values.courier, tracking: String(doc.custom_ec_cn || values.tracking || "").trim(),
                     booking_date: values.booking_date, terms: values.terms, fee: values.fee, cod: values.cod};
+                if (values.terms === "Already Accounted") {
+                    if (!values.booking_journal) return frappe.msgprint(__("Choose a Journal Entry."));
+                    args.booking_journal = values.booking_journal;
+                }
                 const summary = [doc.name, args.courier, args.tracking, args.booking_date, args.terms,
+                    ...(args.booking_journal ? [args.booking_journal] : []),
                     "Fee PKR " + args.fee, "COD PKR " + args.cod].map(x => frappe.utils.escape_html(String(x))).join(" · ");
                 frappe.confirm(__("Update this invoice and create a locked shipment?") + "<br>" + summary, async () => {
                     if (frm.doc !== doc || frm.is_dirty()) return frappe.msgprint(__("Reload the saved invoice."));

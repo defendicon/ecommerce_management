@@ -15,6 +15,8 @@ class ECShipment(Document):
             if (self.courier != "PostEx" or not self.is_new() or self.flags.get("archive_token") is not IMPORT_CONTEXT
                     or not self.historical_review or self.terms != "Historical"):
                 frappe.throw("Use the historical comparison to archive a verified delivery.")
+            if self.booking_journal:
+                frappe.throw("Historical imports cannot allocate a journal.")
             self.status = "Delivered"
             self.sync_error = self.return_received = 0
             return
@@ -29,11 +31,34 @@ class ECShipment(Document):
         money(self.fee)
         old = self.get_doc_before_save()
         if old and any(old.get(k) != self.get(k) for k in
-                       ("courier", "tracking", "invoice", "terms", "fee", "cod", "booking_date")):
+                       ("booking_journal", "courier", "tracking", "invoice", "terms", "fee", "cod", "booking_date")):
             frappe.throw("Booking details are locked after creation.")
+        if self.is_new():
+            if self.terms == "Already Accounted":
+                self._check_journal(settings)
+            elif self.booking_journal:
+                frappe.throw("Only previously accounted fees can reference a journal.")
         for key in ("status", "checked_at", "sync_error"):
             self.set(key, old.get(key) if old else (0 if key == "sync_error" else None))
         if self.return_received and not (self.condition_notes or "").strip():
             frappe.throw("Record physical return inspection notes.")
         if old and old.return_received and not self.return_received:
             frappe.throw("Physical receipt cannot be cleared here.")
+
+    def _check_journal(self, settings):
+        from ecommerce_management.journal import check_fee
+
+        if not self.booking_journal:
+            frappe.throw("Select the original booking Journal Entry.")
+        journal = frappe.get_doc("Journal Entry", self.booking_journal, for_update=True)
+        journal.check_permission("read")
+        ledger = frappe.db.get_value("EC Courier", self.courier, "booking_account")
+        if not ledger and self.courier == "PostEx":
+            ledger = settings.booking_account
+        shipment = frappe.qb.DocType("EC Shipment")
+        linked = (frappe.qb.from_(shipment).select(shipment.fee)
+                  .where(shipment.booking_journal == journal.name).for_update().run())
+        try:
+            check_fee(journal, settings.company, ledger, self.fee, [row[0] for row in linked])
+        except ValueError as error:
+            frappe.throw(str(error))

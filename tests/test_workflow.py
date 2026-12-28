@@ -128,6 +128,15 @@ class Voucher(unittest.TestCase):
         self.docs["EC Shipment","A"].terms = "Historical"
         self.reject()
 
+    def test_already_accounted_fee(self):
+        self.docs["EC Shipment","C"].terms = "Already Accounted"
+        self.reject()
+
+    def test_already_accounted_cod(self):
+        self.docs["EC Shipment","A"].terms = "Already Accounted"
+        self.m.post(self.doc)
+        self.pe.submit.assert_called_once()
+
     def test_cash_fee(self):
         self.docs["EC Shipment","C"].terms = "Paid at booking"
         self.reject()

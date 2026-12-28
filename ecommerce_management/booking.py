@@ -72,7 +72,7 @@ def _amount(value):
 
 
 @frappe.whitelist(methods=["POST"])
-def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit"):
+def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit", booking_journal=None):
     if not isinstance(courier, str) or not courier or not frappe.db.exists("EC Courier", {"name": courier, "enabled": 1}):
         frappe.throw("Choose an enabled courier.")
     sale = _invoice(invoice, lock=True)
@@ -81,7 +81,10 @@ def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit"):
     if not isinstance(tracking, str) or not re.fullmatch(r"[A-Za-z0-9-]{5,50}", tracking.strip()):
         frappe.throw("Enter a valid courier tracking number.")
     cn = tracking.strip()
-    if terms not in ("Credit", "Paid at booking"):
+    if terms == "Already Accounted":
+        if not isinstance(booking_journal, str) or not booking_journal.strip():
+            frappe.throw("Select the original booking Journal Entry.")
+    elif booking_journal or terms not in ("Credit", "Paid at booking"):
         frappe.throw("Select booking terms.")
     if not isinstance(booking_date, str) or not booking_date:
         frappe.throw("Enter the date on the courier slip.")
@@ -106,6 +109,6 @@ def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit"):
     sale.custom_ec_fee = charge
     sale.save()
     ship = frappe.new_doc("EC Shipment")
-    ship.update(dict(courier=courier, invoice=sale.name, tracking=cn, booking_date=day, terms=terms, fee=charge, cod=amount))
+    ship.update(dict(booking_journal=booking_journal or None, courier=courier, invoice=sale.name, tracking=cn, booking_date=day, terms=terms, fee=charge, cod=amount))
     ship.insert()
     return ship.name

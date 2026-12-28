@@ -50,11 +50,14 @@ const frm = {
     assert.equal(defaults.cod,1200);
     assert.equal(defaults.courier,"PostEx");
     dialog.primary_action({...defaults, courier:"TCS", fee:210, tracking:"00123"});
+    dialog.primary_action({...defaults, courier:"TCS", fee:210, tracking:"00123",
+        terms:"Already Accounted", booking_journal:"JV1"});
     assert.equal(recorded, undefined);
     await confirm();
     assert.equal(recorded.courier,"TCS");
     assert.equal(recorded.invoice,"INV");
     assert.equal(recorded.fee,210);
+    assert.equal(recorded.booking_journal,"JV1");
     assert.ok(buttons.has("View Shipment"));
     assert.ok(!buttons.has("Book Shipment"));
     assert.ok(indicators.includes("Delivery · Booked"));
