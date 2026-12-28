@@ -99,6 +99,14 @@ class Voucher(unittest.TestCase):
         self.docs["Sales Invoice","C"].company = "Other"
         self.reject()
 
+    def test_no_historical_cutting(self):
+        self.docs["EC Shipment","C"].historical_review = "R"
+        self.reject()
+
+    def test_no_historical_payment(self):
+        self.docs["EC Shipment","A"].terms = "Historical"
+        self.reject()
+
     def test_cash_fee(self):
         self.docs["EC Shipment","C"].terms = "Paid at booking"
         self.reject()

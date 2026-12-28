@@ -14,6 +14,13 @@ def validate_cn(doc, method=None):
     if not doc.is_new():
         shipment = frappe.db.get_value("EC Shipment", {"invoice": doc.name}, "tracking")
         if shipment:
+            historical = frappe.db.get_value("EC Shipment", {"invoice": doc.name}, "historical_review")
+            previous = doc.get_doc_before_save()
+            if historical and previous:
+                if any(previous.get(k) != doc.get(k) for k in
+                       ("custom_cn_number", "custom_ec_cn", "custom_ec_fee", "custom_ec_terms")):
+                    frappe.throw("Booking fields are locked by an archived shipment.")
+                return
             if shipment != cn:
                 frappe.throw("Tracking is locked by the shipment.")
             old = doc.get_doc_before_save()
@@ -26,6 +33,8 @@ def validate_cn(doc, method=None):
 
 
 def refresh(shipment):
+    if shipment.get("historical_review"):
+        frappe.throw("Archived tracking is read-only.")
     try:
         status = lookup(shipment.name, frappe.conf.get("postex_token"),
                         frappe.conf.get("postex_tracking_path"))
@@ -42,7 +51,7 @@ def poll():
     settings = frappe.get_single("EC Settings")
     if not settings.enable_status_sync or not frappe.conf.get("postex_token"):
         return
-    names = frappe.get_all("EC Shipment", filters={"return_received": 0},
+    names = frappe.get_all("EC Shipment", filters={"return_received": 0, "terms": ["!=", "Historical"]},
                            order_by="checked_at asc, creation asc", limit_page_length=20, pluck="name")
     for name in names:
         shipment = frappe.get_doc("EC Shipment", name)

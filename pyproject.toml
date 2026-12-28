@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "ecommerce_management"
-version = "0.2.6"
+version = "0.2.7"
 description = "Manual Shopify invoicing and PostEx COD review for ERPNext"
 requires-python = ">=3.11"
 dependencies = ["openpyxl>=3.1"]

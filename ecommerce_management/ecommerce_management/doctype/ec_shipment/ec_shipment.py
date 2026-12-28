@@ -5,6 +5,17 @@ from ecommerce_management.review import money
 
 class ECShipment(Document):
     def validate(self):
+        from ecommerce_management.archive import IMPORT_CONTEXT
+        old = self.get_doc_before_save()
+        if old and old.get("historical_review"):
+            frappe.throw("Archived shipments cannot be edited.")
+        if self.get("historical_review") or self.terms == "Historical":
+            if (not self.is_new() or self.flags.get("archive_token") is not IMPORT_CONTEXT
+                    or not self.historical_review or self.terms != "Historical"):
+                frappe.throw("Use the historical comparison to archive a verified delivery.")
+            self.status = "Delivered"
+            self.sync_error = self.return_received = 0
+            return
         sale = frappe.get_doc("Sales Invoice", self.invoice)
         sale.check_permission("read")
         settings = frappe.get_single("EC Settings")

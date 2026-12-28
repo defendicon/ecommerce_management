@@ -11,6 +11,8 @@ def match(numbers, shipments, sales, paid, date):
         sale = sales.get(ship.invoice) if ship else None
         if cn in seen:
             row["issue"] = "Duplicate in batch"
+        elif ship and getattr(ship, "historical_review", None):
+            row["issue"] = "Archived delivery"
         elif not sale or sale.custom_ec_cn != cn:
             row["issue"] = "No accessible matching sale"
         elif cn in paid:

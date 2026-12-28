@@ -45,6 +45,8 @@ def calculate(doc):
     for cn in names:
         shipment = frappe.get_doc("EC Shipment", cn, for_update=posting)
         shipment.check_permission("read")
+        if getattr(shipment, "historical_review", None) or shipment.terms == "Historical":
+            frappe.throw("Historical shipments cannot be collected or charged again.")
         shipments[cn] = shipment
     used, deducted = history(names, doc.name)
     report, credit, sales = {}, {}, {}

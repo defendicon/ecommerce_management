@@ -39,7 +39,7 @@
       "fieldname": "terms",
       "label": "Terms",
       "fieldtype": "Select",
-      "options": "\nCredit\nPaid at booking",
+      "options": "\nCredit\nPaid at booking\nHistorical",
       "reqd": 1
     },
     {
@@ -82,6 +82,14 @@
       "fieldname": "slip",
       "label": "Slip",
       "fieldtype": "Attach"
+    },
+    {
+      "fieldname": "historical_review",
+      "label": "Historical Booking Review",
+      "fieldtype": "Link",
+      "options": "EC Booking Review",
+      "read_only": 1,
+      "no_copy": 1
     }
   ],
   "permissions": [
@@ -119,6 +127,7 @@
     "sync_error",
     "return_received",
     "condition_notes",
-    "slip"
+    "slip",
+    "historical_review"
   ]
 }

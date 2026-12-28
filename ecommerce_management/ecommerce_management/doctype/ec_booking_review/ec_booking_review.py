@@ -46,6 +46,14 @@ class ECBookingReview(Document):
 
 @frappe.whitelist(methods=["POST"])
 def historical_preview(review, from_date, to_date):
+    matches, rows = _comparison(review, from_date, to_date)
+    for line in matches:
+        if line["cn"]:
+            line["fee"] = str(rows[line["cn"]]["fee"])
+    return matches
+
+
+def _comparison(review, from_date, to_date):
     from ecommerce_management.legacy import as_day, compare
 
     if not isinstance(review, str) or not review:
@@ -61,7 +69,7 @@ def historical_preview(review, from_date, to_date):
     rows = doc._rows()
     if any(str(r["shipper"]).strip().casefold() != cfg.company.strip().casefold() for r in rows.values()):
         frappe.throw("Statement shipper must match the configured company.")
-    fields = ["name", "posting_date", "grand_total", "custom_ec_cn"]
+    fields = ["name", "posting_date", "grand_total", "custom_ec_cn", "outstanding_amount"]
     if frappe.get_meta("Sales Invoice").has_field("custom_cn_number"):
         fields.append("custom_cn_number")
     sales = frappe.get_list("Sales Invoice", filters={
@@ -70,4 +78,43 @@ def historical_preview(review, from_date, to_date):
     }, fields=fields, order_by="posting_date desc, name desc", limit_page_length=1001)
     if len(sales) > 1000:
         frappe.throw("Reduce the date range to 1,000 invoices or fewer.")
-    return compare(sales, rows)
+    matches = compare(sales, rows)
+    if sales:
+        existing = frappe.get_list("EC Shipment", fields=["invoice", "tracking"],
+            or_filters={"invoice": ["in", [s.name for s in sales]], "tracking": ["in", list(rows)]},
+            limit_page_length=0)
+        invoices = {s.invoice for s in existing}
+        numbers = {s.tracking for s in existing}
+        balances = {s.name: s.outstanding_amount for s in sales}
+        for item in matches:
+            item["open_balance"] = bool(balances[item["invoice"]])
+            if item["invoice"] in invoices or item["cn"] in numbers:
+                item["issue"] = "Shipment already exists"
+    return matches, rows
+
+
+@frappe.whitelist(methods=["POST"])
+def archive_selected(review, from_date, to_date, selected):
+    from ecommerce_management.archive import IMPORT_CONTEXT, plan, recheck
+
+    frappe.only_for(["Accounts Manager", "System Manager"])
+    frappe.has_permission("EC Shipment", ptype="create", throw=True)
+    if not frappe.get_meta("EC Shipment").has_field("historical_review"):
+        frappe.throw("Update EC Shipment schema first.")
+    matches, rows = _comparison(review, from_date, to_date)
+    cfg = frappe.get_single("EC Settings")
+    try:
+        batch = plan(matches, rows, frappe.parse_json(selected))
+        for row in batch:
+            sale = frappe.get_doc("Sales Invoice", row["invoice"], for_update=True)
+            sale.check_permission("read")
+            recheck(sale, cfg, row, rows)
+    except ValueError as error:
+        frappe.throw(str(error))
+    for row in batch:
+        doc = frappe.new_doc("EC Shipment")
+        doc.update(row)
+        doc.historical_review = review
+        doc.flags.archive_token = IMPORT_CONTEXT
+        doc.insert()
+    return len(batch)

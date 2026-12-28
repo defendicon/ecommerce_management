@@ -36,7 +36,9 @@ def execute(filters=None):
             continue
         x.balance = balances[x.invoice]
         x.open_fee = float(money(x.fee) - money(cuts.get(x.name, 0))) if x.terms == "Credit" else 0
-        if x.return_received:
+        if x.terms == "Historical":
+            x.review = "Historical only"
+        elif x.return_received:
             x.review = "Return inspected"
         elif x.sync_error:
             x.review = "Check tracking"

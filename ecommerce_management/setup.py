@@ -56,6 +56,8 @@ def verify_install():
     for key in ("cn", "fee", "terms"):
         if not meta.get_field("custom_ec_" + key).allow_on_submit:
             raise RuntimeError("Refresh EC invoice fields with ecommerce_management.setup.install")
+    if not frappe.get_meta("EC Shipment").has_field("historical_review"):
+        raise RuntimeError("Reload the EC Shipment DocType")
     cfg = frappe.get_single("EC Settings")
     return dict(site=frappe.local.site, schema="OK", posting=int(cfg.enable_cod_posting or 0),
                 sync=int(cfg.enable_status_sync or 0))

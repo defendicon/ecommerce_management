@@ -37,7 +37,7 @@ def verify_batch(shipments, evidence):
         doc.check_permission("write")
         sale = frappe.get_doc("Sales Invoice", doc.invoice, for_update=True)
         sale.check_permission("read")
-        if not delivery_allowed(doc, sale, cfg):
+        if getattr(doc, "historical_review", None) or not delivery_allowed(doc, sale, cfg):
             frappe.throw(f"Check shipment {name}. Batch not applied.")
         checked.append(doc)
     for doc in checked:
@@ -100,7 +100,7 @@ def scan_preview(numbers, posting_date):
         frappe.throw("Configure the online customer first.")
     ships = frappe.get_list("EC Shipment", filters={"name": ["in", names]},
                             fields=["name", "invoice", "booking_date", "status", "sync_error",
-                                    "return_received", "cod"], limit_page_length=200)
+                                    "return_received", "cod", "historical_review"], limit_page_length=200)
     sales = frappe.get_list("Sales Invoice", filters={
         "name": ["in", [s.invoice for s in ships]], "company": cfg.company, "customer": cfg.customer,
         "currency": "PKR", "docstatus": 1, "is_return": 0

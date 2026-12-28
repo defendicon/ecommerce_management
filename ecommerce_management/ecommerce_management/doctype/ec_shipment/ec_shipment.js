@@ -13,6 +13,11 @@ frappe.ui.form.on("EC Shipment", {
 
 frappe.ui.form.on("EC Shipment", {
     refresh(frm) {
+        if (frm.doc.historical_review) {
+            frm.disable_save();
+            frm.set_intro(__("Historical delivery only. No payment or stock posting."), "blue");
+            return;
+        }
         if (frm.is_new() || frm.is_dirty() || frm.doc.return_received) return;
         if (!["Accounts Manager", "System Manager"].some(role => frappe.user.has_role(role))) return;
         frm.add_custom_button(__("Verify Delivery Manually"), () => frappe.prompt(

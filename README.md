@@ -1,4 +1,4 @@
-# Ecommerce Management • 0.2.6
+# Ecommerce Management • 0.2.7
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
@@ -80,3 +80,15 @@ view compares submitted online PKR sales visible to the user, using the app CN f
 then the optional custom_cn_number. A five-digit suffix is checked for ambiguity within
 the statement and selected invoices. Check all suggested matches against original evidence.
 No invoice edits, shipment imports, payment allocations or ledger postings occur in preview.
+
+## 0.2.7 historical archive
+
+Reload the EC Shipment DocType when upgrading. Managers with create permission can
+select up to 100 confirmed rows after comparison. Only exact, delivered, cleared
+invoice matches are eligible. Verify collection and fee evidence before selecting.
+The server rechecks the statement and locked sales, and existing unique constraints
+prevent duplicate shipments. The archive creates locked EC Shipment records with
+the source review link. It leaves invoice fields and ledger entries unchanged.
+These records occupy their invoice and tracking numbers and are excluded from
+settlement, fee allocation and automatic status polling. There is no automatic undo.
+An open invoice stays visible in comparison but cannot be archived.

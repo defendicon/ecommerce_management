@@ -48,6 +48,8 @@ def overview(invoice):
                                   frappe.has_permission("EC Shipment", ptype="create")))
     ship = frappe.get_doc("EC Shipment", name)
     ship.check_permission("read")
+    if ship.get("historical_review"):
+        return dict(name=name, delivery="Delivered (historical)", payment="Check original records", can_track=False)
     settled = bool(frappe.db.exists("EC COD Line", {
         "shipment": name, "docstatus": 1, "parenttype": "EC Settlement"}))
     delivery = ("Return received" if ship.return_received else
