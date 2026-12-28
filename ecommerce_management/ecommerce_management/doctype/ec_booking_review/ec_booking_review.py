@@ -9,6 +9,8 @@ from ecommerce_management.review import bookings, money
 
 class ECBookingReview(Document):
     def _rows(self):
+        if self.courier != "PostEx":
+            frappe.throw("This spreadsheet format supports PostEx only.")
         file = frappe.get_doc("File", {"file_url": self.statement})
         file.check_permission("read")
         if not file.is_private or not file.file_name.lower().endswith(".xlsx") or file.file_size > 5000000:
@@ -24,7 +26,7 @@ class ECBookingReview(Document):
 
     def validate(self):
         rows = self._rows()
-        shipments = frappe.get_list("EC Shipment", filters={"name": ["in", list(rows)]},
+        shipments = frappe.get_list("EC Shipment", filters={"courier": self.courier, "name": ["in", list(rows)]},
                                     fields=["name", "status", "fee", "cod"],
                                     limit_page_length=len(rows))
         known = {item.name: item for item in shipments}
@@ -114,6 +116,7 @@ def archive_selected(review, from_date, to_date, selected):
     for row in batch:
         doc = frappe.new_doc("EC Shipment")
         doc.update(row)
+        doc.courier = "PostEx"
         doc.historical_review = review
         doc.flags.archive_token = IMPORT_CONTEXT
         doc.insert()

@@ -1,7 +1,7 @@
 app_name = "ecommerce_management"
 app_title = "Ecommerce Management"
 app_publisher = "defendicon"
-app_description = "Shopify and PostEx COD review"
+app_description = "Shopify and multi-courier COD review"
 app_email = "135047084+defendicon@users.noreply.github.com"
 app_license = "Proprietary"
 required_apps = ["erpnext"]

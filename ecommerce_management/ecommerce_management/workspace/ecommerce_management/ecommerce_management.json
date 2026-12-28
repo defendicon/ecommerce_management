@@ -43,9 +43,15 @@
       "type": "DocType",
       "link_to": "EC Settings",
       "label": "Settings"
+    },
+    {
+      "type": "DocType",
+      "link_to": "EC Courier",
+      "label": "Couriers",
+      "doc_view": "List"
     }
   ],
-  "content": "[{\"id\": \"ecquick0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Invoices\", \"col\": 4}}, {\"id\": \"ecquick1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Shipments\", \"col\": 4}}, {\"id\": \"ecquick2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"COD Overview\", \"col\": 4}}, {\"id\": \"ecquick3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Booking Reviews\", \"col\": 4}}, {\"id\": \"ecquick4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settlements\", \"col\": 4}}, {\"id\": \"ecquick5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settings\", \"col\": 4}}]",
+  "content": "[{\"id\": \"ecquick0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Invoices\", \"col\": 4}}, {\"id\": \"ecquick1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Shipments\", \"col\": 4}}, {\"id\": \"ecquick2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"COD Overview\", \"col\": 4}}, {\"id\": \"ecquick3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Booking Reviews\", \"col\": 4}}, {\"id\": \"ecquick4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settlements\", \"col\": 4}}, {\"id\": \"ecquick5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settings\", \"col\": 4}}, {\"id\": \"ecquick6\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Couriers\", \"col\": 4}}]",
   "roles": [
     {
       "role": "Accounts Manager"

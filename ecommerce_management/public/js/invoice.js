@@ -23,14 +23,14 @@
     function details(frm) {
         const doc = frm.doc;
         const customer = doc.customer;
-        const inputs = fields.map(fieldname => {
+        const inputs = (doc.custom_ec_cn || doc.custom_ec_fee ? fields : fields.slice(0, 3)).map(fieldname => {
             const {label, fieldtype, options} = frm.fields_dict[fieldname].df;
             return {fieldname, label, fieldtype, options, default: doc[fieldname] || (fieldname === "custom_ec_terms" && !doc.docstatus ? "Credit" : doc[fieldname]),
                 read_only: doc.docstatus === 1};
         });
         const dialog = new frappe.ui.Dialog({
-            title: __("E-Commerce Details"), size: "large",
-            fields: [...inputs.slice(0, 3), {fieldtype: "Column Break"}, ...inputs.slice(3)],
+            title: __("E-Commerce Details"), size: inputs.length > 3 ? "large" : "small",
+            fields: inputs.length === 3 ? inputs : [...inputs.slice(0, 3), {fieldtype: "Column Break"}, ...inputs.slice(3)],
             secondary_action_label: __("Buyer History"),
             secondary_action: () => showHistory(dialog.get_value("custom_ec_phone")),
             primary_action_label: doc.docstatus === 1 ? __("Close") : __("Apply to invoice"),
@@ -47,14 +47,17 @@
         dialog.show();
     }
 
-    function book(frm) {
+    function book(frm, defaultCourier) {
         const doc = frm.doc;
         if (frm.is_dirty()) return frappe.msgprint(__("Save the invoice before booking."));
         const dialog = new frappe.ui.Dialog({
-            title: __("Book Shipment"),
+            title: __("Book Shipment"), size: "large",
             fields: [
-                {fieldtype: "Data", fieldname: "tracking", label: __("PostEx tracking number"), reqd: 1,
+                {fieldtype: "Link", fieldname: "courier", options: "EC Courier", label: __("Courier"),
+                    reqd: 1, default: defaultCourier, get_query: () => ({filters: {enabled: 1}})},
+                {fieldtype: "Data", fieldname: "tracking", label: __("Courier tracking number"), reqd: 1,
                     default: doc.custom_ec_cn || "", read_only: Boolean(doc.custom_ec_cn)},
+                {fieldtype: "Column Break"},
                 {fieldtype: "Date", fieldname: "booking_date", label: __("Booking date"), reqd: 1,
                     default: frappe.datetime.get_today()},
                 {fieldtype: "Select", fieldname: "terms", label: __("Booking terms"), reqd: 1,
@@ -64,14 +67,14 @@
                 {fieldtype: "Currency", fieldname: "cod", label: __("COD on slip (PKR)"),
                     reqd: 1, default: Math.max(0, doc.outstanding_amount), precision: 2,
                     description: __("Use zero for a non-COD parcel. Check the slip before confirming.")},
-                {fieldtype: "HTML", fieldname: "notice",
-                    options: "<p>" + __("Records an existing courier slip in ERP. Does not request a courier pickup or post a payment.") + "</p>"}
+                {fieldtype: "Section Break"},
+                {fieldtype: "HTML", fieldname: "notice", options: __("Records the slip only. No pickup or payment.")}
             ],
             primary_action_label: __("Review booking"),
             primary_action(values) {
-                const args = {invoice: doc.name, tracking: String(doc.custom_ec_cn || values.tracking || "").trim(),
+                const args = {invoice: doc.name, courier: values.courier, tracking: String(doc.custom_ec_cn || values.tracking || "").trim(),
                     booking_date: values.booking_date, terms: values.terms, fee: values.fee, cod: values.cod};
-                const summary = [doc.name, args.tracking, args.booking_date, args.terms,
+                const summary = [doc.name, args.courier, args.tracking, args.booking_date, args.terms,
                     "Fee PKR " + args.fee, "COD PKR " + args.cod].map(x => frappe.utils.escape_html(String(x))).join(" · ");
                 frappe.confirm(__("Update this invoice and create a locked shipment?") + "<br>" + summary, async () => {
                     if (frm.doc !== doc || frm.is_dirty()) return frappe.msgprint(__("Reload the saved invoice."));
@@ -103,9 +106,10 @@
         if (frm.doc !== doc || generation !== frm.__ec_generation || !state) return;
         if (!state.name) {
             frm.dashboard.add_indicator(__("Shipment not booked"), "orange");
-            if (state.can_book) frm.add_custom_button(__("Book Shipment"), () => book(frm));
+            if (state.can_book) frm.add_custom_button(__("Book Shipment"), () => book(frm, state.default_courier));
             return;
         }
+        frm.dashboard.add_indicator(__("Courier") + " · " + frappe.utils.escape_html(state.courier), "blue");
         frm.dashboard.add_indicator(__("Delivery") + " · " + frappe.utils.escape_html(state.delivery),
             state.delivery === "Delivered" ? "green" : "blue");
         frm.dashboard.add_indicator(__("COD") + " · " + frappe.utils.escape_html(state.payment),

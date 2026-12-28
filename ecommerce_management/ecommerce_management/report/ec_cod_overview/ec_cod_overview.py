@@ -6,6 +6,7 @@ def execute(filters=None):
     columns = [
         dict(label=label, fieldname=key, fieldtype=kind, options=link, width=width)
         for label, key, kind, link, width in [
+            ("Courier", "courier", "Link", "EC Courier", 130),
             ("CN", "name", "Link", "EC Shipment", 170),
             ("Invoice", "invoice", "Link", "Sales Invoice", 180),
             ("Booked", "booking_date", "Date", None, 115),
@@ -16,7 +17,9 @@ def execute(filters=None):
             ("Open fees (PKR)", "open_fee", "Currency", None, 140),
         ]
     ]
-    data = frappe.get_list("EC Shipment", fields=["name", "invoice", "booking_date", "status",
+    courier = (filters or {}).get("courier")
+    data = frappe.get_list("EC Shipment", filters={"courier": courier} if courier else {},
+                           fields=["name", "courier", "invoice", "booking_date", "status",
                            "terms", "fee", "cod", "return_received", "sync_error"],
                            order_by="booking_date desc", limit_page_length=0)
     if not data:

@@ -19,13 +19,13 @@ class Booking(TestCase):
         self.api = module_from_spec(spec)
         with patch.dict(sys.modules, {"frappe": db, "frappe.utils": utils}):
             spec.loader.exec_module(self.api)
-        db.get_single.return_value = Row(customer="Shop", company="Co")
+        db.get_single.return_value = Row(customer="Shop", company="Co", default_courier="PostEx")
         self.sale = db.get_doc.return_value = Row(name="INV", customer="Shop", company="Co",
             is_return=0, currency="PKR", docstatus=1, custom_ec_cn=None, outstanding_amount=1234,
             check_permission=MagicMock(), save=MagicMock(), has_permission=lambda p: True)
         db.db.get_value.return_value = None
         db.new_doc.return_value.name = "000-01"
-        self.args = dict(invoice="INV", tracking="000-01", booking_date="2026-12-28",
+        self.args = dict(courier="PostEx", invoice="INV", tracking="000-01", booking_date="2026-12-28",
                          fee="240.99", cod="1234")
 
     def test_submit_then_book(self):
@@ -40,6 +40,16 @@ class Booking(TestCase):
         self.db.new_doc.assert_called_once_with("EC Shipment")
         self.db.new_doc.return_value.insert.assert_called_once()
         self.db.db.commit.assert_not_called()
+
+    def test_tcs(self):
+        self.api.book(**(self.args | dict(courier="TCS")))
+        self.assertEqual(self.db.new_doc.return_value.update.call_args.args[0]["courier"], "TCS")
+
+    def test_disabled(self):
+        self.db.db.exists.return_value = False
+        with self.assertRaises(ValueError):
+            self.api.book(**self.args)
+        self.sale.save.assert_not_called()
 
     def test_zero(self):
         self.api.book(**(self.args | dict(cod=0, fee=0, terms="Paid at booking")))
@@ -81,7 +91,7 @@ class Booking(TestCase):
         self.assertEqual(self.api._payment(ship,1234,False),"Return under review")
 
     def test_not_booked(self):
-        self.assertEqual(self.api.overview("INV"), {"can_book":True})
+        self.assertEqual(self.api.overview("INV"), {"can_book":True, "default_courier":"PostEx"})
         self.sale.save.assert_not_called()
 
     def test_no_permission(self):

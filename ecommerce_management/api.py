@@ -39,6 +39,8 @@ def verify_batch(shipments, evidence):
         sale.check_permission("read")
         if getattr(doc, "historical_review", None) or not delivery_allowed(doc, sale, cfg):
             frappe.throw(f"Check shipment {name}. Batch not applied.")
+        if checked and doc.courier != checked[0].courier:
+            frappe.throw("Verify one courier at a time.")
         checked.append(doc)
     for doc in checked:
         doc.add_comment("Comment", "Manual delivery verification: " + frappe.utils.escape_html(evidence.strip()))
@@ -84,7 +86,9 @@ def online_customer(company):
 
 
 @frappe.whitelist(methods=["POST"])
-def scan_preview(numbers, posting_date):
+def scan_preview(numbers, posting_date, courier):
+    if not isinstance(courier, str) or not courier:
+        frappe.throw("Choose a courier.")
     from .matching import match
     from frappe.utils import getdate
     import re
@@ -98,7 +102,7 @@ def scan_preview(numbers, posting_date):
     cfg = frappe.get_single("EC Settings")
     if not cfg.company or not cfg.customer:
         frappe.throw("Configure the online customer first.")
-    ships = frappe.get_list("EC Shipment", filters={"name": ["in", names]},
+    ships = frappe.get_list("EC Shipment", filters={"courier": courier, "name": ["in", names]},
                             fields=["name", "invoice", "booking_date", "status", "sync_error",
                                     "return_received", "cod", "historical_review"], limit_page_length=200)
     sales = frappe.get_list("Sales Invoice", filters={

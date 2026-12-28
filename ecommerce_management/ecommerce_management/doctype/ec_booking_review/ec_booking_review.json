@@ -5,6 +5,18 @@
   "engine": "InnoDB",
   "fields": [
     {
+      "fieldname": "courier",
+      "label": "Courier",
+      "fieldtype": "Link",
+      "options": "EC Courier",
+      "reqd": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1,
+      "default": "PostEx",
+      "read_only": 1,
+      "description": "Only PostEx statements are supported."
+    },
+    {
       "fieldname": "statement",
       "label": "Statement",
       "fieldtype": "Attach",
@@ -46,6 +58,7 @@
   "track_changes": 1,
   "autoname": "hash",
   "field_order": [
+    "courier",
     "statement",
     "summary",
     "exceptions"

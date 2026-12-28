@@ -33,6 +33,8 @@ def validate_cn(doc, method=None):
 
 
 def refresh(shipment):
+    if shipment.courier != "PostEx":
+        frappe.throw("Use manual verification for this courier.")
     if shipment.get("historical_review"):
         frappe.throw("Archived tracking is read-only.")
     try:
@@ -51,7 +53,7 @@ def poll():
     settings = frappe.get_single("EC Settings")
     if not settings.enable_status_sync or not frappe.conf.get("postex_token"):
         return
-    names = frappe.get_all("EC Shipment", filters={"return_received": 0, "terms": ["!=", "Historical"]},
+    names = frappe.get_all("EC Shipment", filters={"courier": "PostEx", "return_received": 0, "terms": ["!=", "Historical"]},
                            order_by="checked_at asc, creation asc", limit_page_length=20, pluck="name")
     for name in names:
         shipment = frappe.get_doc("EC Shipment", name)

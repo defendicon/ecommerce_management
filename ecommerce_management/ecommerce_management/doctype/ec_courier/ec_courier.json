@@ -1,0 +1,86 @@
+{
+  "doctype": "DocType",
+  "name": "EC Courier",
+  "module": "Ecommerce Management",
+  "engine": "InnoDB",
+  "autoname": "field:courier_name",
+  "fields": [
+    {
+      "fieldname": "courier_name",
+      "fieldtype": "Data",
+      "label": "Courier Name",
+      "reqd": 1,
+      "unique": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "enabled",
+      "fieldtype": "Check",
+      "label": "Allow New Bookings",
+      "default": "1",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "accounts_section",
+      "fieldtype": "Section Break",
+      "label": "Settlement Accounts",
+      "collapsible": 1
+    },
+    {
+      "fieldname": "receipt_account",
+      "label": "Receipt Account",
+      "fieldtype": "Link",
+      "options": "Account",
+      "description": "Defaults to EC Settings."
+    },
+    {
+      "fieldname": "booking_account",
+      "label": "Booking Charges Account",
+      "fieldtype": "Link",
+      "options": "Account",
+      "description": "Only PostEx inherits this account from EC Settings."
+    },
+    {
+      "fieldname": "income_wh_account",
+      "label": "Income Tax Withheld Account",
+      "fieldtype": "Link",
+      "options": "Account",
+      "description": "Only PostEx inherits this account from EC Settings."
+    },
+    {
+      "fieldname": "sales_wh_account",
+      "label": "Sales Tax Withheld Account",
+      "fieldtype": "Link",
+      "options": "Account",
+      "description": "Only PostEx inherits this account from EC Settings."
+    }
+  ],
+  "field_order": [
+    "courier_name",
+    "enabled",
+    "accounts_section",
+    "receipt_account",
+    "booking_account",
+    "income_wh_account",
+    "sales_wh_account"
+  ],
+  "permissions": [
+    {
+      "role": "Accounts User",
+      "read": 1
+    },
+    {
+      "role": "Accounts Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    },
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    }
+  ],
+  "track_changes": 1
+}

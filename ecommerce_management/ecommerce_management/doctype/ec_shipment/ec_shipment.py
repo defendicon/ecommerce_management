@@ -6,11 +6,13 @@ from ecommerce_management.review import money
 class ECShipment(Document):
     def validate(self):
         from ecommerce_management.archive import IMPORT_CONTEXT
+        if self.is_new() and not frappe.db.exists("EC Courier", {"name": self.courier, "enabled": 1}):
+            frappe.throw("Choose an enabled courier.")
         old = self.get_doc_before_save()
         if old and old.get("historical_review"):
             frappe.throw("Archived shipments cannot be edited.")
         if self.get("historical_review") or self.terms == "Historical":
-            if (not self.is_new() or self.flags.get("archive_token") is not IMPORT_CONTEXT
+            if (self.courier != "PostEx" or not self.is_new() or self.flags.get("archive_token") is not IMPORT_CONTEXT
                     or not self.historical_review or self.terms != "Historical"):
                 frappe.throw("Use the historical comparison to archive a verified delivery.")
             self.status = "Delivered"
@@ -27,7 +29,7 @@ class ECShipment(Document):
         money(self.fee)
         old = self.get_doc_before_save()
         if old and any(old.get(k) != self.get(k) for k in
-                       ("tracking", "invoice", "terms", "fee", "cod", "booking_date")):
+                       ("courier", "tracking", "invoice", "terms", "fee", "cod", "booking_date")):
             frappe.throw("Booking details are locked after creation.")
         for key in ("status", "checked_at", "sync_error"):
             self.set(key, old.get(key) if old else (0 if key == "sync_error" else None))

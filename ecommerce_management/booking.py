@@ -44,19 +44,20 @@ def overview(invoice):
     frappe.has_permission("EC Shipment", ptype="read", throw=True)
     name = frappe.db.get_value("EC Shipment", {"invoice": sale.name}, "name")
     if not name:
-        return dict(can_book=bool(sale.has_permission("write") and
+        return dict(default_courier=frappe.get_single("EC Settings").default_courier,
+                    can_book=bool(sale.has_permission("write") and
                                   frappe.has_permission("EC Shipment", ptype="create")))
     ship = frappe.get_doc("EC Shipment", name)
     ship.check_permission("read")
     if ship.get("historical_review"):
-        return dict(name=name, delivery="Delivered (historical)", payment="Check original records", can_track=False)
+        return dict(name=name, courier=ship.courier, delivery="Delivered (historical)", payment="Check original records", can_track=False)
     settled = bool(frappe.db.exists("EC COD Line", {
         "shipment": name, "docstatus": 1, "parenttype": "EC Settlement"}))
     delivery = ("Return received" if ship.return_received else
                 "Check tracking" if ship.sync_error else ship.status or "Booked")
-    return dict(name=name, delivery=delivery,
+    return dict(name=name, courier=ship.courier, delivery=delivery,
                 payment=_payment(ship, sale.outstanding_amount, settled),
-                can_track=bool(ship.has_permission("write") and frappe.conf.get("postex_token")
+                can_track=bool(ship.courier == "PostEx" and ship.has_permission("write") and frappe.conf.get("postex_token")
                                and frappe.conf.get("postex_tracking_path")))
 
 
@@ -71,7 +72,9 @@ def _amount(value):
 
 
 @frappe.whitelist(methods=["POST"])
-def book(invoice, tracking, booking_date, fee, cod, terms="Credit"):
+def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit"):
+    if not isinstance(courier, str) or not courier or not frappe.db.exists("EC Courier", {"name": courier, "enabled": 1}):
+        frappe.throw("Choose an enabled courier.")
     sale = _invoice(invoice, lock=True)
     sale.check_permission("write")
     frappe.has_permission("EC Shipment", ptype="create", throw=True)
@@ -103,6 +106,6 @@ def book(invoice, tracking, booking_date, fee, cod, terms="Credit"):
     sale.custom_ec_fee = charge
     sale.save()
     ship = frappe.new_doc("EC Shipment")
-    ship.update(dict(invoice=sale.name, tracking=cn, booking_date=day, terms=terms, fee=charge, cod=amount))
+    ship.update(dict(courier=courier, invoice=sale.name, tracking=cn, booking_date=day, terms=terms, fee=charge, cod=amount))
     ship.insert()
     return ship.name

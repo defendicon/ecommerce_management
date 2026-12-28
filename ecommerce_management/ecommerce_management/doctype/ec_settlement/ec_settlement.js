@@ -1,7 +1,21 @@
 frappe.ui.form.on("EC Settlement", {
+    async onload(frm) {
+        const doc = frm.doc;
+        if (!frm.is_new() || doc.courier || !frappe.model.can_read("EC Settings")) return;
+        const value = await frappe.db.get_single_value("EC Settings", "default_courier");
+        if (frm.doc === doc && !doc.courier && value) await frm.set_value("courier", value);
+    },
+    setup(frm) {
+        for (const table of ["collections", "cuttings"]) {
+            frm.set_query("shipment", table, () => ({filters: {courier: frm.doc.courier || "",
+                terms: ["!=", "Historical"]}}));
+        }
+    },
     refresh(frm) {
         if (frm.doc.docstatus !== 0) return;
         frm.add_custom_button(__("Paste or Scan CNs"), () => {
+            const courier = frm.doc.courier;
+            if (!courier) return frappe.msgprint(__("Choose a courier first."));
             const date = frm.doc.posting_date;
             const doc = frm.doc;
             if (!date) return frappe.msgprint(__("Choose a posting date first."));
@@ -11,7 +25,7 @@ frappe.ui.form.on("EC Settlement", {
                 async ({numbers}) => {
                     const {message: rows} = await frappe.call({
                         method: "ecommerce_management.api.scan_preview",
-                        args: {numbers, posting_date: date}, freeze: true
+                        args: {numbers, courier, posting_date: date}, freeze: true
                     });
                     const existing = new Set((doc.collections || []).map(r => r.shipment));
                     const safe = x => frappe.utils.escape_html(String(x ?? ""));
@@ -25,7 +39,7 @@ frappe.ui.form.on("EC Settlement", {
                         fields: [{fieldtype: "HTML", fieldname: "preview"}],
                         primary_action_label: valid.length ? __("Add eligible rows") : __("Close"),
                         primary_action() {
-                            if (frm.doc !== doc || doc.posting_date !== date || doc.docstatus !== 0) {
+                            if (frm.doc !== doc || doc.courier !== courier || doc.posting_date !== date || doc.docstatus !== 0) {
                                 review.hide();
                                 return frappe.msgprint(__("Voucher changed. Scan again."));
                             }

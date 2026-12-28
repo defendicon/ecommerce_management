@@ -22,7 +22,7 @@ global.frappe = {
     async call({method, args}) {
         if (method.endsWith(".online_customer")) return {message: "Shop"};
         if (method.endsWith(".overview")) {
-            return {message: recorded ? {name: "00123", delivery: "Booked", payment: "Unpaid"} : {can_book:true}};
+            return {message: recorded ? {name: "00123", delivery: "Booked", payment: "Unpaid"} : {can_book:true, default_courier:"PostEx"}};
         }
         assert.equal(method, "ecommerce_management.booking.book");
         recorded = args;
@@ -42,13 +42,17 @@ const frm = {
 };
 (async () => {
     await hooks.refresh(frm);
+    buttons.get("E-Commerce Details")();
+    assert.deepEqual(dialog.fields.map(f => f.fieldname), ["custom_ec_order","custom_ec_buyer","custom_ec_phone"]);
     buttons.get("Book Shipment")();
     const defaults = Object.fromEntries(dialog.fields.map(f=>[f.fieldname, f.default]));
     assert.equal(defaults.terms,"Credit");
     assert.equal(defaults.cod,1200);
-    dialog.primary_action({...defaults, fee:210, tracking:"00123"});
+    assert.equal(defaults.courier,"PostEx");
+    dialog.primary_action({...defaults, courier:"TCS", fee:210, tracking:"00123"});
     assert.equal(recorded, undefined);
     await confirm();
+    assert.equal(recorded.courier,"TCS");
     assert.equal(recorded.invoice,"INV");
     assert.equal(recorded.fee,210);
     assert.ok(buttons.has("View Shipment"));

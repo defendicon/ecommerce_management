@@ -5,6 +5,15 @@
   "engine": "InnoDB",
   "fields": [
     {
+      "fieldname": "courier",
+      "label": "Courier",
+      "fieldtype": "Link",
+      "options": "EC Courier",
+      "reqd": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1
+    },
+    {
       "fieldname": "tracking",
       "label": "Tracking",
       "fieldtype": "Data",
@@ -116,6 +125,7 @@
   "autoname": "field:tracking",
   "search_fields": "invoice,status",
   "field_order": [
+    "courier",
     "tracking",
     "invoice",
     "booking_date",

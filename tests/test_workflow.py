@@ -25,12 +25,13 @@ class Voucher(unittest.TestCase):
         self.db.get_single.return_value = NS(enable_cod_posting=1, company="Co", customer="Shop", receipt_account="Cash",
             income_wh_account="IT", sales_wh_account="ST", booking_account="Fee", cost_center="HQ")
         self.db.db.get_value.side_effect = lambda dt, *a, **kw: "PKR" if dt == "Account" else None
-        self.docs = {("Company", "Co"): NS(default_currency="PKR")}
+        self.docs = {("EC Courier", "PostEx"): NS(receipt_account=None, check_permission=MagicMock(),
+                     get=lambda key: None), ("Company", "Co"): NS(default_currency="PKR")}
         for name in ("Cash", "IT", "ST", "Fee"):
             self.docs["Account", name] = NS(name=name, disabled=0, is_group=0, account_currency="PKR", company="Co",
                                             account_type="Cash" if name=="Cash" else "")
         for cn in ("A", "B", "C"):
-            self.docs["EC Shipment", cn] = NS(invoice=cn, cod=500, fee=200, terms="Credit",
+            self.docs["EC Shipment", cn] = NS(courier="PostEx", invoice=cn, cod=500, fee=200, terms="Credit",
                 booking_date=1, status="Delivered" if cn!="C" else "Return Submitted",
                 check_permission=MagicMock(), return_received=False, sync_error=False)
             self.docs["Sales Invoice", cn] = NS(company="Co", customer="Shop", currency="PKR",
@@ -39,7 +40,7 @@ class Voucher(unittest.TestCase):
         self.db.get_doc.side_effect = lambda dt, name, **kw: self.docs[dt, name]
         self.used, self.cuts = set(), defaultdict(Decimal)
         self.m.history = MagicMock(return_value=(self.used, self.cuts))
-        self.doc = NS(name="SET1", payment_id="V1", posting_date=2, docstatus=1,
+        self.doc = NS(courier="PostEx", name="SET1", payment_id="V1", posting_date=2, docstatus=1,
                       collections=[NS(shipment="A"), NS(shipment="B")],
                       cuttings=[NS(shipment="C", amount=180)], income_wh=20, sales_wh=20,
                       received=780, db_set=MagicMock())
@@ -69,6 +70,26 @@ class Voucher(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.m.post(self.doc)
         self.pe.submit.assert_not_called()
+
+    def test_other_courier_cutting(self):
+        self.docs["EC Shipment", "C"].courier = "TCS"
+        self.reject()
+
+    def test_other_courier_collection(self):
+        self.docs["EC Shipment", "A"].courier = "TCS"
+        self.reject()
+
+    def test_tcs_does_not_inherit_postex_tax(self):
+        self.doc.courier = "TCS"
+        for cn in "ABC":
+            self.docs["EC Shipment", cn].courier = "TCS"
+        self.docs["EC Courier", "TCS"] = self.docs["EC Courier", "PostEx"]
+        self.reject()
+        self.docs["EC Courier", "TCS"].get = dict(income_wh_account="ST", sales_wh_account="IT",
+                                                 booking_account="Fee").get
+        self.m.post(self.doc)
+        self.assertEqual(self.pe.append.call_args_list[-3].args[1]["account"], "ST")
+        self.pe.submit.assert_called_once()
 
     def test_returned(self):
         self.docs["EC Shipment","B"].return_received = True

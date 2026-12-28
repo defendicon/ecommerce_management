@@ -36,7 +36,7 @@ def calculate(doc):
         company = frappe.get_doc("Company", cfg.company, for_update=True)
         if company.default_currency != "PKR":
             frappe.throw("Only PKR companies are supported.")
-        other = frappe.db.get_value("EC Settlement", {"payment_id": doc.payment_id,
+        other = frappe.db.get_value("EC Settlement", {"payment_id": doc.payment_id, "courier": doc.courier,
                                     "docstatus": 1, "name": ["!=", doc.name]}, "name", for_update=True)
         if other:
             frappe.throw("Payment ID already submitted.")
@@ -45,6 +45,8 @@ def calculate(doc):
     for cn in names:
         shipment = frappe.get_doc("EC Shipment", cn, for_update=posting)
         shipment.check_permission("read")
+        if not doc.courier or shipment.courier != doc.courier:
+            frappe.throw("Collections and cuttings must belong to the selected courier.")
         if getattr(shipment, "historical_review", None) or shipment.terms == "Historical":
             frappe.throw("Historical shipments cannot be collected or charged again.")
         shipments[cn] = shipment
@@ -92,7 +94,9 @@ def post(doc):
     if frappe.get_single("EC Settings").enable_cod_posting != 1:
         frappe.throw("Payment posting is disabled in EC Settings. Save as draft.")
     cfg, debtors = calculate(doc)
-    receipt = frappe.get_doc("Account", cfg.receipt_account)
+    courier = frappe.get_doc("EC Courier", doc.courier)
+    courier.check_permission("read")
+    receipt = frappe.get_doc("Account", courier.receipt_account or cfg.receipt_account)
     try:
         check_ledger("receipt_account", receipt, cfg.company)
     except ValueError as error:
@@ -112,9 +116,11 @@ def post(doc):
     for field, amount in (("income_wh_account", doc.income_wh),
                           ("sales_wh_account", doc.sales_wh), ("booking_account", doc.cutting)):
         if amount:
-            account = getattr(cfg, field)
+            account = courier.get(field)
+            if not account and doc.courier == "PostEx":
+                account = getattr(cfg, field)
             if not account:
-                frappe.throw("Configure each deduction account in EC Settings.")
+                frappe.throw("Configure deduction accounts on the selected EC Courier.")
             ledger = frappe.get_doc("Account", account)
             try:
                 check_ledger(field, ledger, cfg.company)

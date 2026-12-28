@@ -94,6 +94,7 @@
 
     frappe.ui.form.on("EC Settings", {
         setup(frm) {
+            frm.set_query("default_courier", () => ({filters: {enabled: 1}}));
             for (const field of Object.keys(purposes)) {
                 frm.set_query(field, () => ledgerQuery(frm.doc.company, field));
             }

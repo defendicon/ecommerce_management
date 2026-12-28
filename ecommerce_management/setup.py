@@ -1,13 +1,25 @@
 def install():
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+    import frappe
+
+    for courier in ("PostEx", "TCS"):
+        if not frappe.db.exists("EC Courier", courier):
+            frappe.get_doc(dict(doctype="EC Courier", courier_name=courier, enabled=1)).insert()
+    if not frappe.db.get_single_value("EC Settings", "default_courier"):
+        frappe.db.set_single_value("EC Settings", "default_courier", "PostEx")
+    for kind in ("EC Shipment", "EC Settlement", "EC Booking Review"):
+        table = frappe.qb.DocType(kind)
+        frappe.qb.update(table).set(table.courier, "PostEx").where(
+            table.courier.isnull() | (table.courier == "")).run()
+
     fields = []
     previous = "customer"
     for key, label, kind in [
         ("order", "Shopify Order ID", "Data"),
         ("buyer", "Online Buyer", "Data"),
         ("phone", "Online Phone", "Data"),
-        ("cn", "PostEx Tracking Number", "Data"),
+        ("cn", "Courier Tracking Number", "Data"),
         ("fee", "Booking Charges (PKR)", "Currency"),
         ("terms", "Booking Terms", "Select"),
     ]:
@@ -26,7 +38,7 @@ def install():
 def preflight():
     import frappe
 
-    for name in ("EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
+    for name in ("EC Courier", "EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
                  "EC Cutting Line", "EC Booking Review"):
         if frappe.db.exists("DocType", name):
             frappe.throw(f"Existing DocType {name}. Review before installing.")
@@ -42,7 +54,7 @@ def preflight():
 def verify_install():
     import frappe
 
-    for name in ("EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
+    for name in ("EC Courier", "EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
                  "EC Cutting Line", "EC Booking Review"):
         if not frappe.get_meta(name).fields:
             raise RuntimeError(name)
@@ -59,5 +71,10 @@ def verify_install():
     if not frappe.get_meta("EC Shipment").has_field("historical_review"):
         raise RuntimeError("Reload the EC Shipment DocType")
     cfg = frappe.get_single("EC Settings")
-    return dict(site=frappe.local.site, schema="OK", posting=int(cfg.enable_cod_posting or 0),
+    for kind in ("EC Shipment", "EC Settlement", "EC Booking Review"):
+        if not frappe.get_meta(kind).has_field("courier") or frappe.db.exists(kind, {"courier": ["is", "not set"]}):
+            raise RuntimeError("Incomplete courier migration for " + kind)
+    if not cfg.default_courier or not frappe.db.exists("EC Courier", cfg.default_courier):
+        raise RuntimeError("Check default courier")
+    return dict(default_courier=cfg.default_courier, site=frappe.local.site, schema="OK", posting=int(cfg.enable_cod_posting or 0),
                 sync=int(cfg.enable_status_sync or 0))

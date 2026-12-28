@@ -12,6 +12,14 @@
       "reqd": 1
     },
     {
+      "fieldname": "default_courier",
+      "label": "Default Courier",
+      "fieldtype": "Link",
+      "options": "EC Courier",
+      "reqd": 1,
+      "default": "PostEx"
+    },
+    {
       "fieldname": "customer",
       "label": "Customer",
       "fieldtype": "Link",
@@ -82,6 +90,7 @@
   "issingle": 1,
   "field_order": [
     "company",
+    "default_courier",
     "customer",
     "receipt_account",
     "income_wh_account",

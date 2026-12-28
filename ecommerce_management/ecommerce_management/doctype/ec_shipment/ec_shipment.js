@@ -1,5 +1,9 @@
 frappe.ui.form.on("EC Shipment", {
+    setup(frm) {
+        frm.set_query("courier", () => ({filters: {enabled: 1}}));
+    },
     onload(frm) {
+        frm.set_df_property("courier", "read_only", !frm.is_new());
         if (frm.is_new() && !frm.doc.terms) frm.set_value("terms", "Credit");
     },
     refresh(frm) {
