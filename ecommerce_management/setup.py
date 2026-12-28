@@ -73,6 +73,11 @@ def verify_install():
     if (not frappe.get_meta("EC Shipment").has_field("booking_journal")
             or "Already Accounted" not in meta.get_field("custom_ec_terms").options.splitlines()):
         raise RuntimeError("Refresh EC Shipment and Sales Invoice fields")
+    for field in ("voucher_cutting", "calculate_tax", "income_rate", "sales_rate"):
+        if field != "voucher_cutting" and not frappe.get_meta("EC Courier").has_field(field):
+            raise RuntimeError("Reload EC Courier")
+        if not frappe.get_meta("EC Settlement").has_field(field):
+            raise RuntimeError("Reload EC Settlement")
     cfg = frappe.get_single("EC Settings")
     for kind in ("EC Shipment", "EC Settlement", "EC Booking Review"):
         if not frappe.get_meta(kind).has_field("courier") or frappe.db.exists(kind, {"courier": ["is", "not set"]}):

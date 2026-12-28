@@ -53,6 +53,31 @@
       "fieldtype": "Link",
       "options": "Account",
       "description": "Only PostEx inherits this account from EC Settings."
+    },
+    {
+      "fieldname": "calculate_tax",
+      "label": "Calculate Taxes From Voucher Rates",
+      "fieldtype": "Check",
+      "default": "0",
+      "description": "Default for new settlements. Verify against the courier voucher."
+    },
+    {
+      "fieldname": "income_rate",
+      "label": "Income WH Rate (%)",
+      "fieldtype": "Percent",
+      "default": "0",
+      "description": "Default for new settlements. Verify against the courier voucher.",
+      "precision": "2",
+      "depends_on": "eval:doc.calculate_tax"
+    },
+    {
+      "fieldname": "sales_rate",
+      "label": "Sales WH Rate (%)",
+      "fieldtype": "Percent",
+      "default": "0",
+      "description": "Default for new settlements. Verify against the courier voucher.",
+      "precision": "2",
+      "depends_on": "eval:doc.calculate_tax"
     }
   ],
   "field_order": [
@@ -62,7 +87,10 @@
     "receipt_account",
     "booking_account",
     "income_wh_account",
-    "sales_wh_account"
+    "sales_wh_account",
+    "calculate_tax",
+    "income_rate",
+    "sales_rate"
   ],
   "permissions": [
     {

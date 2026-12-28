@@ -1,4 +1,17 @@
 frappe.ui.form.on("EC Settlement", {
+    async courier(frm) {
+        const doc = frm.doc;
+        if (doc.docstatus !== 0) return;
+        const courier = doc.courier;
+        await frm.set_value({calculate_tax:0, income_rate:0, sales_rate:0});
+        if (!courier) return;
+        const {message} = await frappe.db.get_value("EC Courier", courier,
+            ["calculate_tax", "income_rate", "sales_rate"]);
+        if (message && frm.doc === doc && doc.courier === courier && message.calculate_tax) {
+            await frm.set_value({calculate_tax:1, income_rate:message.income_rate || 0,
+                sales_rate:message.sales_rate || 0});
+        }
+    },
     async onload(frm) {
         const doc = frm.doc;
         if (!frm.is_new() || doc.courier || !frappe.model.can_read("EC Settings")) return;

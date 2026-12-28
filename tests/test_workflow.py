@@ -58,6 +58,25 @@ class Voucher(unittest.TestCase):
         self.m.calculate(self.doc)
         self.assertEqual(self.doc.expected, 780)
 
+    def test_total_only_draft(self):
+        self.doc.docstatus = 0
+        self.doc.cuttings = []
+        self.doc.voucher_cutting = 180
+        self.doc.calculate_tax = 1
+        self.doc.income_rate = self.doc.sales_rate = 2
+        self.doc.income_wh = self.doc.sales_wh = 0
+        self.m.calculate(self.doc)
+        self.assertEqual((self.doc.expected, self.doc.difference, self.doc.income_wh,
+                          self.doc.sales_wh, self.doc.cutting), (780, 0, 20, 20, 180))
+        self.doc.docstatus = 1
+        self.reject()
+
+    def test_double_cutting(self):
+        self.doc.docstatus = 0
+        self.doc.voucher_cutting = 180
+        with self.assertRaises(ValueError):
+            self.m.calculate(self.doc)
+
     def test_bulk(self):
         self.m.post(self.doc)
         self.m.history.assert_called_once_with(["A", "B", "C"], "SET1")

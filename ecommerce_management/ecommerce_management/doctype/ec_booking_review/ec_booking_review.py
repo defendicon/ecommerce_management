@@ -30,17 +30,35 @@ class ECBookingReview(Document):
                                     fields=["name", "status", "fee", "cod"],
                                     limit_page_length=len(rows))
         known = {item.name: item for item in shipments}
+        from ecommerce_management.bulk import invoice_summary
+        from ecommerce_management.legacy import as_day
+
+        cfg = frappe.get_single("EC Settings")
+        matches = {}
+        dates = [as_day(r["date"]) for r in rows.values()]
+        if cfg.company and cfg.customer and all(
+                str(r["shipper"]).strip().casefold() == cfg.company.strip().casefold() for r in rows.values()):
+            fields = ["name", "posting_date", "grand_total", "custom_ec_cn"]
+            if frappe.get_meta("Sales Invoice").has_field("custom_cn_number"):
+                fields.append("custom_cn_number")
+            sales = frappe.get_list("Sales Invoice", fields=fields, filters={
+                "company": cfg.company, "customer": cfg.customer, "docstatus": 1, "is_return": 0,
+                "currency": "PKR", "posting_date": ["between", [min(dates), max(dates)]]},
+                limit_page_length=5001)
+            if len(sales) <= 5000:
+                matches = invoice_summary(sales, rows)
         counts, issues = Counter(), []
         for cn, row in rows.items():
             counts[row["status"]] += 1
             item = known.get(cn)
-            diff = ["unmatched"] if not item else [
+            diff = [matches.get(cn, "unmatched") + " · no shipment"] if not item else [
                 k for k in ("status", "fee", "cod")
                 if row[k] != (item.status if k == "status" else money(item.get(k)))]
             if diff:
                 issues.append(f"{cn} | {row['status']} | {row['reason'] or '-'} | {', '.join(diff)}")
         delivered = [r["cod"] for r in rows.values() if r["status"] == "Delivered" and r["cod"]]
         self.summary = "\n".join([f"{s}: {n}" for s, n in counts.items()] + [
+            f"Invoice candidates by CN, date and COD: {len(matches)} (review short references)",
             f"Positive delivered COD: {len(delivered)} / PKR {sum(delivered)}",
             f"Charges: PKR {sum(r['fee'] for r in rows.values())}", f"Exceptions: {len(issues)}"])
         self.exceptions = "\n".join(issues)

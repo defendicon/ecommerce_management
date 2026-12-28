@@ -46,16 +46,45 @@
       "options": "EC Cutting Line"
     },
     {
+      "fieldname": "voucher_cutting",
+      "fieldtype": "Currency",
+      "precision": "2",
+      "label": "Total Cutting Without CN Breakdown",
+      "description": "Draft only. Enter the handwritten total once. Leave individual cuttings empty."
+    },
+    {
+      "fieldname": "calculate_tax",
+      "fieldtype": "Check",
+      "label": "Calculate Taxes From Voucher Rates",
+      "default": "0"
+    },
+    {
+      "fieldname": "income_rate",
+      "fieldtype": "Percent",
+      "precision": "2",
+      "label": "Income WH Rate (%)",
+      "depends_on": "eval:doc.calculate_tax"
+    },
+    {
+      "fieldname": "sales_rate",
+      "fieldtype": "Percent",
+      "precision": "2",
+      "label": "Sales WH Rate (%)",
+      "depends_on": "eval:doc.calculate_tax"
+    },
+    {
       "fieldname": "income_wh",
       "label": "Income Wh",
       "fieldtype": "Currency",
-      "precision": "2"
+      "precision": "2",
+      "read_only_depends_on": "eval:doc.calculate_tax"
     },
     {
       "fieldname": "sales_wh",
       "label": "Sales Wh",
       "fieldtype": "Currency",
-      "precision": "2"
+      "precision": "2",
+      "read_only_depends_on": "eval:doc.calculate_tax"
     },
     {
       "fieldname": "received",
@@ -148,6 +177,10 @@
     "voucher",
     "collections",
     "cuttings",
+    "voucher_cutting",
+    "calculate_tax",
+    "income_rate",
+    "sales_rate",
     "income_wh",
     "sales_wh",
     "received",

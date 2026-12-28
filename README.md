@@ -1,6 +1,27 @@
-# Ecommerce Management • 0.3.1
+# Ecommerce Management • 0.3.2
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+
+## 0.3.2 bulk slips and voucher drafts
+
+Create sales invoices first. On the EC Shipment list choose Bulk Slips and select one
+courier, date and terms. Paste up to 100 tab-separated rows of invoice ID, full CN and
+fee without headers. A saved private PostEx EC Booking Review supplies dates and fees
+if you paste only invoice ID and full CN. Verify COD on every row before confirming.
+An invalid row stops the entire batch. Use the individual form for previously expensed
+fees, partial payments or exceptions. Bulk booking creates locked shipments.
+
+Saving a booking review suggests invoice references for matching dates and COD amounts.
+Short reference suggestions never write an invoice. Managers can use Match Deliveries
+to compare and confirm up to 50 exact shipment matches at once. Recheck the statement
+date and actual delivery status before confirming. Review returns separately.
+
+On EC Settlement paste only CNs listed on the payout voucher. Configure optional
+percentage defaults on EC Courier or enter them on the draft. Verify both rates
+and amounts against the voucher. Each tax is rounded to paisas on the gross total.
+Enter the actual handwritten cutting once if no breakdown exists. Save to calculate
+the net and difference. Unallocated totals are draft only and leave shipment balances
+unchanged. The booking spreadsheet cannot prove payment, deductions or tax rates.
 
 ## 0.3.1 previously recorded courier fees
 

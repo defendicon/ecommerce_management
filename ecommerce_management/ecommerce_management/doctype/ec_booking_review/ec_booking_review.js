@@ -1,6 +1,43 @@
 frappe.ui.form.on("EC Booking Review", {
     refresh(frm) {
         if (frm.is_new()) return;
+        if (["Accounts Manager", "System Manager"].some(r=>frappe.user.has_role(r))) {
+            frm.add_custom_button(__("Match Deliveries"), async ()=>{
+                if (frm.is_dirty()) return frappe.msgprint(__("Save the review first."));
+                const review = frm.doc.name;
+                const method = "ecommerce_management.bulk_actions.deliveries";
+                const {message: rows} = await frappe.call({method,args:{review},freeze:true});
+                const esc = x=>frappe.utils.escape_html(String(x));
+                const ready = rows.filter(r=>!r.issue);
+                const dialog = new frappe.ui.Dialog({
+                    title: __("Match Deliveries"), size:"extra-large",
+                    fields:[{fieldname:"results",fieldtype:"HTML"}],
+                    primary_action_label: ready.length ? __("Review selected") : __("Close"),
+                    primary_action() {
+                        if (!ready.length) return dialog.hide();
+                        const selected = Array.from(box.find("input:checked"),el=>rows[Number(el.value)]);
+                        if (!selected.length || selected.length>50) return frappe.msgprint(__("Select 1 to 50 rows."));
+                        frappe.confirm(__("Confirm {0} deliveries from this file? No payment or stock change.",[selected.length]),async ()=>{
+                            await frappe.call({method,args:{review,confirmed:JSON.stringify(selected)},freeze:true});
+                            dialog.hide();
+                            frappe.show_alert({message:__("Deliveries verified"),indicator:"green"});
+                            frm.reload_doc();
+                        });
+                    }
+                });
+                const box = dialog.fields_dict.results.$wrapper;
+                const body = rows.map((r,i)=>"<tr><td>"+(r.issue?"":"<input type='checkbox' value='"+i+"'>")+
+                    "</td>"+[r.cn,r.invoice,r.cod,r.fee,r.status,r.issue||__("Ready")].map(x=>"<td>"+esc(x)+"</td>").join("")+"</tr>");
+                box.html("<p>"+ready.length+" / "+rows.length+" eligible</p>"+
+                    "<button type='button' class='btn btn-default btn-xs'>Select first 50 eligible</button>"+
+                    "<div style='max-height:50vh;overflow:auto'><table class='table'><thead><tr><th></th><th>CN</th>"+
+                    "<th>Invoice</th><th>COD</th><th>Fee</th><th>Status</th><th>Review</th></tr></thead><tbody>"+
+                    body.join("")+"</tbody></table></div>");
+                box.find("button").on("click",()=>box.find("input").prop("checked",false).slice(0,50).prop("checked",true));
+                dialog.show();
+            });
+        }
+
         frm.add_custom_button(__("Compare Historical Invoices"), () => {
             if (frm.is_dirty()) return frappe.msgprint(__("Save the review first."));
             const review = frm.doc.name;

@@ -76,9 +76,23 @@ def calculate(doc):
         if row.shipment in allocations or not money(row.amount):
             frappe.throw("Use one positive cutting per shipment.")
         allocations[row.shipment] = row.amount
+    from .bulk import tax
     try:
+        lump = money(getattr(doc, "voucher_cutting", 0) or 0)
+        if lump and (allocations or posting):
+            frappe.throw("Use total cutting only in drafts without individual fee allocations.")
+        if getattr(doc, "calculate_tax", 0):
+            gross = sum(money(report[cn]["cod"]) for cn in selected)
+            doc.income_wh = float(tax(gross, doc.income_rate or 0))
+            doc.sales_wh = float(tax(gross, doc.sales_rate or 0))
         totals = preview(report, selected, used, credit, allocations, doc.income_wh or 0,
                          doc.sales_wh or 0, doc.received)
+        if lump:
+            if lump > totals["expected"]:
+                raise ValueError("Cutting exceeds remaining COD.")
+            totals["cutting"] = lump
+            totals["expected"] -= lump
+            totals["difference"] += lump
     except ValueError as exc:
         frappe.throw(str(exc))
     for key, value in totals.items():
