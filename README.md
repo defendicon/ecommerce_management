@@ -1,6 +1,16 @@
-# Ecommerce Management • 0.3.6
+# Ecommerce Management • 0.3.7
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+
+## 0.3.7 review filters
+
+Linked counts full CNs saved on visible submitted invoices. Matched checks reference,
+date and COD and may include unverified short references. Neither establishes receipt
+of funds. Needs Review groups each exception under one primary reason. Amount takes
+priority when both date and amount differ. Select an invoice number to inspect the sale.
+Payment Pending shows visible invoice balances separately from statement COD. The
+Returns tab distinguishes origin transfers from courier returns and shows the physical
+receipt flag only when a corresponding PostEx shipment exists.
 
 ## 0.3.6 bulk invoice linking
 

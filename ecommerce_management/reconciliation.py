@@ -54,11 +54,14 @@ def candidates(sales, rows, shipments):
         sale = refs[0] if len(refs) == 1 else None
         linked = bool(sale and sale.get("custom_ec_cn") == cn)
         exact = False
+        category = "Shipment or CN conflict"
         if len(refs) > 1 or ambiguous:
+            category = "Duplicate CN"
             issue = "Duplicate or ambiguous CN"
         elif ship and (not sale or ship["courier"] != "PostEx" or ship["invoice"] != sale["name"]):
             issue = "Check existing shipment"
         elif not sale:
+            category = "Missing invoice reference"
             issue = "Suggested by date and COD" if len(possible) == 1 else (
                 "Multiple possible invoices" if possible else "No invoice found")
         else:
@@ -74,23 +77,33 @@ def candidates(sales, rows, shipments):
                            or money(ship["fee"]) != row["fee"] or as_day(ship["booking_date"]) != day):
                 issue = "Check shipment or return"
             elif delta:
+                category = "Amount difference"
                 issue = f"Amount review · invoice minus COD {delta:+.2f}"
                 if lag:
                     issue += f" · {lag:+d} days"
             elif 1 <= lag <= 3:
+                category = "Date difference"
                 issue = f"Suggested · booked {lag} day(s) later"
             elif lag:
+                category = "Date difference"
                 issue = "Date mismatch"
             elif status != "Delivered":
                 issue = "Check delivery"
             else:
                 exact = True
-                issue = "Linked" if linked or ship else "Verify short CN"
+                issue = "Linked" if linked else ("Shipment on file" if ship else "Verify short CN")
         balance = Decimal(str(sale["outstanding_amount"])) if sale else None
         if exact and balance == 0:
             issue += " · " + ("Historical" if amount else "Zero COD")
         if exact and balance and balance != amount:
+            category = "Partial or adjusted balance"
             issue += " · Check balance"
+        needs_review = (not exact and not returned) or (exact and balance not in (0, amount))
+        if status != "Delivered" and not returned and category != "Duplicate CN":
+            category = "Undelivered" if status.lower() == "undelivered" else "Check delivery"
+        if linked and not exact:
+            issue = "Linked · " + issue
+        shipment = ship if ship and ship["courier"] == "PostEx" else None
         result.append(dict(cn=cn, date=str(day), buyer=row.get("buyer", ""), phone=row.get("phone", ""),
             cod=str(amount), fee=str(row["fee"]), status=status, reason=row.get("reason") or "",
             invoices=[s["name"] for s in (refs or possible)][:10],
@@ -100,7 +113,9 @@ def candidates(sales, rows, shipments):
             pending=bool(status == "Delivered" and sale and not ambiguous and balance > 0 and amount > 0
                          and (not ship or (ship["invoice"] == sale["name"] and ship["courier"] == "PostEx"
                                            and not ship["return_received"]))),
-            needs_review=(not exact and not returned) or (exact and balance not in (0, amount)),
+            needs_review=needs_review, review_category=category if needs_review else "",
+            linked=linked, shipment=shipment["tracking"] if shipment else "",
+            received_return=bool(shipment and shipment["return_received"]),
             bulk_ready=bool(exact and not ship and exact_reference(sale, cn, row)),
             can_link=bool(not ship and not linked and not ambiguous and len(refs) <= 1
                           and status == "Delivered" and (not refs or exact or issue.startswith("Suggested ·")))))

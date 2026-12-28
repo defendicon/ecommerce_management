@@ -19,7 +19,7 @@ global.$ = x=>typeof x==="string"?new Element(x):x;
 global.__ = s=>s;
 let hooks;
 const rows = Array.from({length:83},(_,i)=>({cn:"CN-"+i,buyer:"<buyer>",phone:"123",invoices:["I"+i],
-    matched:i<41,returned:i>=65,bulk_ready:i===1,can_link:i===1,balance:"500",pending:i===1,needs_review:i>=41&&i<65,missing:false}));
+    matched:i<41,linked:i<30,review_category:i<45?"Amount difference":"Other",returned:i>=65,bulk_ready:i===1,can_link:i===1,balance:"500",pending:i===1,needs_review:i>=41&&i<65,missing:false}));
 global.frappe = {ui:{form:{on:(_,h)=>{hooks=h;}}},model:{can_read:()=>true},user:{has_role:r=>r==="Accounts Manager"},
     utils:{escape_html:s=>s.replaceAll("<","&lt;")},call:async()=>({message:{rows,start:"2026-09-01",
         end:"2026-12-23",included:53,excluded:[{invoice:"Out",reason:"Outside dates"}]}})};
@@ -39,6 +39,12 @@ setImmediate(()=>{
     assert.equal(count(),33);
     click("Matched (41)");
     assert.equal(count(),41);
+    click("Linked (30)");
+    assert.equal(count(),30);
+    click("Needs Review (24)");
+    click("Amount difference (4)");
+    assert.equal(count(),4);
+    click("Matched (41)");
     search.value="CN-31";
     search.events.input();
     assert.equal(count(),1);

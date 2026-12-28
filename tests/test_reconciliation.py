@@ -25,6 +25,31 @@ class Reconciliation(TestCase):
         self.assertIn("Historical", result["issue"])
         self.assertFalse(result["pending"])
 
+    def test_full_reference_vs_suggestion(self):
+        self.assertFalse(self.match()["linked"])
+        self.sale["custom_ec_cn"] = self.cn
+        self.assertTrue(self.match()["linked"])
+        other = self.match(cod=99)
+        self.assertTrue(other["linked"])
+        self.assertFalse(other["matched"])
+        self.assertEqual(other["review_category"], "Amount difference")
+
+    def test_primary_reason(self):
+        self.assertEqual(self.match(date="2026-02-05")["review_category"], "Date difference")
+        self.assertEqual(self.match(date="2026-02-05",cod=99)["review_category"], "Amount difference")
+        self.sale["custom_cn_number"] = ""
+        self.assertEqual(self.match(status="UnDelivered")["review_category"], "Undelivered")
+        self.assertEqual(self.match()["review_category"], "Missing invoice reference")
+        self.assertFalse(self.match(status="Return Submitted")["review_category"])
+
+    def test_return_receipt_is_separate(self):
+        row = self.row | dict(status="Return Submitted")
+        ship = dict(invoice="I1", courier="PostEx", tracking=self.cn, return_received=1)
+        parcel = candidates([self.sale], {self.cn:row}, [ship])[0]
+        self.assertTrue(parcel["received_return"])
+        self.assertFalse(parcel["linked"])
+        self.assertFalse(self.match(status="Return Submitted")["received_return"])
+
     def test_delays(self):
         for day in (4, 5, 6):
             result = self.match(date=f"2026-02-0{day}")

@@ -13,6 +13,7 @@ async function renderECParcels(frm, dates = {}) {
     const manager = ["Accounts Manager","System Manager"].some(role=>frappe.user.has_role(role));
     const tabs = [
         ["All Parcels", data.rows], ["Matched", data.rows.filter(r=>r.matched)],
+        ["Linked", data.rows.filter(r=>r.linked)],
         ["Needs Review", data.rows.filter(r=>r.needs_review)],
         ["Missing Invoices", data.rows.filter(r=>r.missing)],
         ["Returns", data.rows.filter(r=>r.returned)],
@@ -95,26 +96,50 @@ async function renderECParcels(frm, dates = {}) {
     const nav = $('<div class="mb-2" style="display:flex;gap:5px;flex-wrap:wrap"></div>').appendTo(panel);
     const search = $('<input type="search" class="form-control mb-2" placeholder="Search buyer, phone, CN or invoice">').appendTo(panel);
     const note = $('<div class="text-muted small mb-2"></div>').appendTo(panel);
+    const filters = $('<div class="mb-2" style="display:flex;flex-wrap:wrap;gap:5px"></div>').appendTo(panel);
     const table = $('<div class="table-responsive" style="max-height:52vh;overflow:auto"></div>').appendTo(panel);
     const pager = $('<div class="mt-2"></div>').appendTo(panel);
-    let active = 0, offset = 0, page = [];
+    let active = 0, offset = 0, page = [], category = "";
     const size = 50;
     function render() {
         const query = search.val().trim().toLowerCase();
-        const excluded = active === 6;
-        const filtered = tabs[active][1].filter(r=>!query || [r.cn,r.buyer,r.phone,r.invoices,r.invoice,r.reason,r.issue]
+        const [label, records] = tabs[active];
+        const excluded = label === "Excluded Invoices";
+        filters.empty();
+        if (label === "Needs Review") {
+            const groups = new Map([["",records.length]]);
+            for (const row of records) {
+                const key = row.review_category || "Other";
+                groups.set(key,(groups.get(key)||0)+1);
+            }
+            for (const [key,n] of groups) {
+                $('<button type="button" class="btn btn-xs"></button>')
+                    .text((key||"All exceptions")+" ("+n+")")
+                    .toggleClass(key===category?"btn-primary":"btn-default",true)
+                    .on("click",()=>{category=key;offset=0;render();}).appendTo(filters);
+            }
+        }
+        const subset = category ? records.filter(r=>(r.review_category||"Other")===category) : records;
+        const filtered = subset.filter(r=>!query || [r.cn,r.buyer,r.phone,r.invoices,r.invoice,r.reason,r.issue]
             .join(" ").toLowerCase().includes(query));
         page = filtered.slice(offset,offset+size);
         nav.children().each((i,el)=>$(el).toggleClass("btn-primary", i===active).toggleClass("btn-default", i!==active));
         note.text([
             "Tabs overlap. A matching short CN still needs slip verification.",
             "Matching CN, date and COD. Check short CNs before taking action.",
-            "Suggestions never change invoices automatically.",
+            "Full tracking number saved on the invoice. This does not confirm courier payment.",
+            "One primary reason per parcel. Check the row for additional differences.",
             "Delivered parcels without a matching CN in this range. Check suggestions before creating any invoice.",
             "Courier returns and origin transfers. Confirm physical receipt separately.",
             "Delivered with an open invoice balance. Check differences before collection.",
             "Visible submitted customer invoices outside the comparison filters."
         ][active]);
+        if (label === "Payment Pending") {
+            const sum = key => (filtered.reduce((n,r)=>n+Math.round(Number(r[key]||0)*100),0)/100)
+                .toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+            note.text("Visible ERP outstanding PKR "+sum("balance")+" · Statement COD PKR "+sum("cod")+
+                " · Verify the payment voucher before collection.");
+        }
         const labels = excluded ? ["Invoice","Date","Reason"] :
             ["Buyer / phone","CN / booked","Invoice / date","PKR","Delivery","Review / balance"];
         const widths = excluded ? [40,25,35] : [17,17,17,13,15,21];
@@ -123,12 +148,16 @@ async function renderECParcels(frm, dates = {}) {
                 '<button type="button" class="btn btn-default btn-xs mt-1" data-link="'+i+'">Link invoice</button>' : "";
             const sub = value => value === "" || value == null ? "" :
                 '<div class="text-muted small">'+esc(value)+'</div>';
-            const cells = excluded ? [esc(r.invoice),esc(r.date),esc(r.reason)] : [
+            const saleLink = (name,j) => '<button type="button" class="btn btn-link p-0 text-left" style="font-size:inherit;overflow-wrap:anywhere" data-sale="'+i+'" data-idx="'+j+'">'+esc(name)+'</button>';
+            const returnInfo = r.returned ? sub(r.received_return ? "Physical receipt recorded" :
+                r.shipment ? "Receipt not recorded" : "No shipment on file") : "";
+            const shipmentLink = r.shipment ? '<div><button type="button" class="btn btn-default btn-xs" data-ship="'+i+'">View shipment</button></div>' : "";
+            const cells = excluded ? [saleLink(r.invoice,0),esc(r.date),esc(r.reason)] : [
                 esc(r.buyer)+sub(r.phone),
                 esc(r.cn)+sub(r.date),
-                (r.invoices.map(esc).join("<br>") || "—")+sub(r.invoice_date),
+                (r.invoices.map(saleLink).join("<br>") || "—")+sub(r.invoice_date),
                 "COD "+esc(r.cod)+sub(r.total ? "Inv "+r.total : "")+sub("Fee "+r.fee),
-                esc(r.status)+sub(r.reason),
+                esc(r.status)+sub(r.reason)+returnInfo+shipmentLink,
                 esc(r.issue)+sub(r.balance !== "" && r.balance != null ? "Open PKR "+r.balance : "")+
                     (action ? "<div>"+action+"</div>" : "")
             ];
@@ -149,9 +178,18 @@ async function renderECParcels(frm, dates = {}) {
     }
     tabs.forEach(([label,rows],i)=>{
         $('<button type="button" class="btn btn-sm"></button>').text(label+" ("+rows.length+")")
-            .on("click",()=>{active=i;offset=0;render();}).appendTo(nav);
+            .on("click",()=>{active=i;offset=0;category="";render();}).appendTo(nav);
     });
     search.on("input",()=>{offset=0;render();});
+    table.on("click","button[data-sale]",function(){
+        const row = page[Number(this.dataset.sale)];
+        const invoice = row?.invoice || row?.invoices?.[Number(this.dataset.idx)];
+        if (invoice && current()) frappe.set_route("Form","Sales Invoice",invoice);
+    });
+    table.on("click","button[data-ship]",function(){
+        const name = page[Number(this.dataset.ship)]?.shipment;
+        if (name && current()) frappe.set_route("Form","EC Shipment",name);
+    });
     table.on("click","button[data-link]",function(){
         const row = page[Number(this.dataset.link)];
         if (!current() || !row?.can_link) return frappe.msgprint(__("Save and refresh the review."));
