@@ -13,8 +13,12 @@ def validate_cn(doc, method=None):
         frappe.throw("Use the original sale and a valid tracking number.")
     if not doc.is_new():
         shipment = frappe.db.get_value("EC Shipment", {"invoice": doc.name}, "tracking")
-        if shipment and shipment != cn:
-            frappe.throw("Tracking is locked by the shipment.")
+        if shipment:
+            if shipment != cn:
+                frappe.throw("Tracking is locked by the shipment.")
+            old = doc.get_doc_before_save()
+            if old and any(old.get(k) != doc.get(k) for k in ("custom_ec_fee", "custom_ec_terms")):
+                frappe.throw("Booking charges and terms are locked by the shipment.")
     if cn and frappe.db.exists("Sales Invoice", {"custom_ec_cn": cn, "docstatus": 1,
                                                    "name": ["!=", doc.name or ""]}):
         frappe.throw("Tracking already used on a submitted sale.")

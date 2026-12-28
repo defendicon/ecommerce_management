@@ -1,4 +1,7 @@
 frappe.ui.form.on("EC Shipment", {
+    onload(frm) {
+        if (frm.is_new() && !frm.doc.terms) frm.set_value("terms", "Credit");
+    },
     refresh(frm) {
         if (frm.is_new() || frm.is_dirty() || !frm.doc.return_received) return;
         frm.add_custom_button(__("Draft Sales Return"), () => frappe.model.open_mapped_doc({

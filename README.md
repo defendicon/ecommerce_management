@@ -1,11 +1,11 @@
-# Ecommerce Management • 0.2.4
+# Ecommerce Management • 0.2.5
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
 ## Operator workflow
 
 1. On a disposable site, configure **EC Settings** for one PKR company, online customer, cash or bank account, cost center and separate accountant-approved withholding and booking accounts. Accounts Managers and System Managers can configure and submit, subject to native permissions. Accounts Users can prepare drafts. Grant access only to staff authorized for this company's shipments.
-2. Create a manual Sales Invoice with Shopify order, buyer, phone and tracking. A CN may be added after submission. Use **New EC Shipment** from the submitted sale, verify the amount, booking date and fee, then choose Credit or Paid at booking. One CN per sale. Booking terms and amounts lock on save. Zero COD shipments are excluded from collection.
+2. Create a manual Sales Invoice with Shopify order, buyer and phone. The CN is optional at invoice submission. Use **Book Shipment** from the submitted sale, verify the amount, booking date and fee, then choose Credit or Paid at booking. One CN per sale. Booking terms and amounts lock on save. Zero COD shipments are excluded from collection.
 3. From **EC Booking Review**, attach a private PostEx XLSX. Save for a read-only comparison of status, fee and COD by CN. Each review covers the active worksheet. An exception does not change a shipment or post a receipt. Check the shipper and dates before using a statement.
 4. Use **Check PostEx Status** on the invoice or have a manager confirm delivery from evidence on the shipment. The optional hourly job checks up to 20 least-recently checked shipments. Verify the merchant GET path on api.postex.pk and the statusCode/dist response with your merchant. Set postex_tracking_path (ending in /{cn}) and postex_token only in private site configuration. Keep sync off until tested. Tracking never marks an invoice paid.
 5. Use **EC COD Overview** for outstanding COD and open fees. In **EC Settlement** enter courier Payment ID, payment date and actual receipt. Paste delivered CNs and enter the voucher's two withholding amounts in PKR. Allocate handwritten cutting separately by credit booking CN, including prior or returned parcels if applicable. A booking charge may be split across vouchers. A single voucher must use one customer and receivable ledger. Partial COD receipts are blocked.
@@ -56,3 +56,18 @@ On the EC Shipment list, Accounts Managers and System Managers can select 1–50
 choose Verify Deliveries, enter a common evidence reference and review the CNs before confirmation.
 Confirmation writes delivery status and an audit comment, with no payment or stock entry.
 Use only for shipments confirmed delivered by the courier. A blocked row prevents the batch.
+
+## 0.2.5 booking upgrade
+
+After updating the code, run bench --site SITE execute ecommerce_management.setup.install
+to refresh the existing Sales Invoice fields, then clear cache and restart the bench.
+Only the tracking number, courier fee and booking terms are marked editable after submission
+among the six app fields. Existing shipments lock those values. The older unrelated CN field
+is untouched. A full migration also calls the setup hook.
+
+Book Shipment records a courier slip locally. It does not create a booking at PostEx.
+Requires invoice write and EC Shipment create/read rights. Verify the default Credit or choose
+Paid at booking. Confirm the courier's actual charges and COD. The request saves invoice metadata
+and creates one shipment in a single transaction. A non-zero COD must match full outstanding.
+A linked shipment opens with View Shipment. Settled means a submitted EC Settlement exists and the
+invoice has no outstanding balance. Invoice cleared can also reflect other payment adjustments.

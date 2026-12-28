@@ -16,7 +16,7 @@ def install():
                      no_copy=1, in_standard_filter=int(kind == "Data"))
         if key == "terms":
             field["options"] = "\nCredit\nPaid at booking"
-        if key == "cn":
+        if key in ("cn", "fee", "terms"):
             field["allow_on_submit"] = 1
         fields.append(field)
         previous = name
@@ -53,6 +53,9 @@ def verify_install():
     for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management")):
         if not frappe.db.exists(kind, name):
             raise RuntimeError("Missing " + name)
+    for key in ("cn", "fee", "terms"):
+        if not meta.get_field("custom_ec_" + key).allow_on_submit:
+            raise RuntimeError("Refresh EC invoice fields with ecommerce_management.setup.install")
     cfg = frappe.get_single("EC Settings")
     return dict(site=frappe.local.site, schema="OK", posting=int(cfg.enable_cod_posting or 0),
                 sync=int(cfg.enable_status_sync or 0))

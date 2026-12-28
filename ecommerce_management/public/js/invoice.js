@@ -25,17 +25,17 @@
         const customer = doc.customer;
         const inputs = fields.map(fieldname => {
             const {label, fieldtype, options} = frm.fields_dict[fieldname].df;
-            return {fieldname, label, fieldtype, options, default: doc[fieldname],
-                read_only: doc.docstatus === 1 && fieldname !== "custom_ec_cn"};
+            return {fieldname, label, fieldtype, options, default: doc[fieldname] || (fieldname === "custom_ec_terms" && !doc.docstatus ? "Credit" : doc[fieldname]),
+                read_only: doc.docstatus === 1};
         });
         const dialog = new frappe.ui.Dialog({
             title: __("E-Commerce Details"), size: "large",
             fields: [...inputs.slice(0, 3), {fieldtype: "Column Break"}, ...inputs.slice(3)],
             secondary_action_label: __("Buyer History"),
             secondary_action: () => showHistory(dialog.get_value("custom_ec_phone")),
-            primary_action_label: __("Apply to invoice"),
+            primary_action_label: doc.docstatus === 1 ? __("Close") : __("Apply to invoice"),
             async primary_action(values) {
-                if (frm.doc !== doc || doc.customer !== customer) return dialog.hide();
+                if (doc.docstatus === 1 || frm.doc !== doc || doc.customer !== customer) return dialog.hide();
                 const changes = {};
                 for (const f of inputs) {
                     if (!f.read_only) changes[f.fieldname] = values[f.fieldname] ?? null;
@@ -47,8 +47,85 @@
         dialog.show();
     }
 
+    function book(frm) {
+        const doc = frm.doc;
+        if (frm.is_dirty()) return frappe.msgprint(__("Save the invoice before booking."));
+        const dialog = new frappe.ui.Dialog({
+            title: __("Book Shipment"),
+            fields: [
+                {fieldtype: "Data", fieldname: "tracking", label: __("PostEx tracking number"), reqd: 1,
+                    default: doc.custom_ec_cn || "", read_only: Boolean(doc.custom_ec_cn)},
+                {fieldtype: "Date", fieldname: "booking_date", label: __("Booking date"), reqd: 1,
+                    default: frappe.datetime.get_today()},
+                {fieldtype: "Select", fieldname: "terms", label: __("Booking terms"), reqd: 1,
+                    options: "Credit\nPaid at booking", default: doc.custom_ec_terms || "Credit"},
+                {fieldtype: "Currency", fieldname: "fee", label: __("Actual booking charges (PKR)"),
+                    reqd: 1, default: doc.custom_ec_fee || 0, precision: 2},
+                {fieldtype: "Currency", fieldname: "cod", label: __("COD on slip (PKR)"),
+                    reqd: 1, default: Math.max(0, doc.outstanding_amount), precision: 2,
+                    description: __("Use zero for a non-COD parcel. Check the slip before confirming.")},
+                {fieldtype: "HTML", fieldname: "notice",
+                    options: "<p>" + __("Records an existing courier slip in ERP. Does not request a courier pickup or post a payment.") + "</p>"}
+            ],
+            primary_action_label: __("Review booking"),
+            primary_action(values) {
+                const args = {invoice: doc.name, tracking: String(doc.custom_ec_cn || values.tracking || "").trim(),
+                    booking_date: values.booking_date, terms: values.terms, fee: values.fee, cod: values.cod};
+                const summary = [doc.name, args.tracking, args.booking_date, args.terms,
+                    "Fee PKR " + args.fee, "COD PKR " + args.cod].map(x => frappe.utils.escape_html(String(x))).join(" · ");
+                frappe.confirm(__("Update this invoice and create a locked shipment?") + "<br>" + summary, async () => {
+                    if (frm.doc !== doc || frm.is_dirty()) return frappe.msgprint(__("Reload the saved invoice."));
+                    const button = dialog.get_primary_btn();
+                    button.prop("disabled", true);
+                    try {
+                        const {message: name} = await frappe.call({
+                            method: "ecommerce_management.booking.book", args, freeze: true
+                        });
+                        if (name) {
+                            dialog.hide();
+                            frappe.show_alert({message: __("Shipment recorded"), indicator: "green"});
+                            await frm.reload_doc();
+                        }
+                    } finally {
+                        button.prop("disabled", false);
+                    }
+                });
+            }
+        });
+        dialog.show();
+    }
+
+    async function shipmentActions(frm, doc, generation) {
+        if (doc.docstatus !== 1 || !frappe.model.can_read("EC Shipment")) return;
+        const {message: state} = await frappe.call({
+            method: "ecommerce_management.booking.overview", args: {invoice: doc.name}
+        });
+        if (frm.doc !== doc || generation !== frm.__ec_generation || !state) return;
+        if (!state.name) {
+            frm.dashboard.add_indicator(__("Shipment not booked"), "orange");
+            if (state.can_book) frm.add_custom_button(__("Book Shipment"), () => book(frm));
+            return;
+        }
+        frm.dashboard.add_indicator(__("Delivery") + " · " + frappe.utils.escape_html(state.delivery),
+            state.delivery === "Delivered" ? "green" : "blue");
+        frm.dashboard.add_indicator(__("COD") + " · " + frappe.utils.escape_html(state.payment),
+            state.payment === "Settled" ? "green" : "orange");
+        frm.add_custom_button(__("View Shipment"), () => frappe.set_route("Form", "EC Shipment", state.name));
+        if (state.can_track) {
+            frm.add_custom_button(__("Check PostEx Status"), async () => {
+                if (frm.is_dirty()) return frappe.msgprint(__("Save changes first."));
+                const result = await frappe.call({
+                    method: "ecommerce_management.api.check_status", args: {invoice: doc.name}, freeze: true
+                });
+                if (result.message) frappe.msgprint(frappe.utils.escape_html(result.message));
+                await frm.reload_doc();
+            });
+        }
+    }
+
     async function update(frm) {
         const doc = frm.doc;
+        const generation = frm.__ec_generation = (frm.__ec_generation || 0) + 1;
         const {company, customer} = doc;
         const button = __("E-Commerce Details");
         frm.remove_custom_button(button);
@@ -56,31 +133,18 @@
         const result = possible ? await frappe.call({
             method: "ecommerce_management.api.online_customer", args: {company}
         }) : {};
-        if (frm.doc !== doc || company !== doc.company || customer !== doc.customer) return;
+        if (frm.doc !== doc || generation !== frm.__ec_generation || company !== doc.company || customer !== doc.customer) return;
         const online = possible && result.message === customer;
         frm.toggle_display(fields, Boolean(!online && fields.some(k => doc[k])));
         if (online && fields.every(k => frm.fields_dict[k])) {
             frm.add_custom_button(button, () => details(frm));
+            await shipmentActions(frm, doc, generation);
         }
     }
 
     frappe.ui.form.on("Sales Invoice", {
         customer: update,
         company: update,
-        refresh(frm) {
-            update(frm);
-            if (frm.doc.docstatus !== 1 || frm.doc.is_return || !frm.doc.custom_ec_cn) return;
-            frm.add_custom_button(__("New EC Shipment"), () => frappe.new_doc("EC Shipment", {
-                invoice: frm.doc.name, tracking: frm.doc.custom_ec_cn, terms: frm.doc.custom_ec_terms,
-                fee: frm.doc.custom_ec_fee, cod: frm.doc.outstanding_amount
-            }));
-            frm.add_custom_button(__("Check PostEx Status"), async () => {
-                const result = await frappe.call({
-                    method: "ecommerce_management.api.check_status",
-                    args: {invoice: frm.doc.name}, freeze: true
-                });
-                if (result.message) frappe.msgprint(frappe.utils.escape_html(result.message));
-            });
-        }
+        refresh: update
     });
 })();
