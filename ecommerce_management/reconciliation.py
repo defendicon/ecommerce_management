@@ -27,6 +27,15 @@ def exact_reference(sale, cn, row):
             and Decimal(str(sale["outstanding_amount"])) in (0, row["cod"]))
 
 
+def historical_difference(sale, cn, row):
+    old = str(sale.get("custom_cn_number") or "").strip()
+    total = Decimal(str(sale["grand_total"]))
+    return (len(cn) > 5 and len(old) == 5 and old.isdigit() and cn.endswith(old)
+            and row["status"] == "Delivered" and 0 <= (as_day(row["date"]) - as_day(sale["posting_date"])).days <= 3
+            and total > 0 and row["cod"] > 0 and abs(total - row["cod"]) == 1
+            and Decimal(str(sale["outstanding_amount"])) == 0)
+
+
 def candidates(sales, rows, shipments):
     full, short, no_cn, suffix = (defaultdict(list) for _ in range(4))
     for cn in rows:
@@ -55,6 +64,7 @@ def candidates(sales, rows, shipments):
         linked = bool(sale and sale.get("custom_ec_cn") == cn)
         exact = False
         linked_delay = False
+        variance_link = False
         category = "Shipment or CN conflict"
         if len(refs) > 1 or ambiguous:
             category = "Duplicate CN"
@@ -79,6 +89,11 @@ def candidates(sales, rows, shipments):
                 issue = "Check shipment or return"
             elif delta:
                 category = "Amount difference"
+                if not ship and historical_difference(sale, cn, row):
+                    if linked:
+                        category = "Linked variance"
+                    elif not sale.get("custom_ec_cn"):
+                        variance_link = True
                 issue = f"Amount review · invoice minus COD {delta:+.2f}"
                 if lag:
                     issue += f" · {lag:+d} days"
@@ -119,7 +134,7 @@ def candidates(sales, rows, shipments):
                          and (not ship or (ship["invoice"] == sale["name"] and ship["courier"] == "PostEx"
                                            and not ship["return_received"]))),
             needs_review=needs_review, review_category=category if needs_review else "",
-            linked=linked, shipment=shipment["tracking"] if shipment else "",
+            variance_link=variance_link, linked=linked, shipment=shipment["tracking"] if shipment else "",
             received_return=bool(shipment and shipment["return_received"]),
             bulk_ready=bool(exact and not ship and exact_reference(sale, cn, row)),
             can_link=bool(not ship and not linked and not ambiguous and len(refs) <= 1
@@ -127,13 +142,15 @@ def candidates(sales, rows, shipments):
     return result
 
 
-def validate_link(sale, cn, row, company, customer):
+def validate_link(sale, cn, row, company, customer, *, variance=False):
     day = as_day(row["date"])
     if (sale["docstatus"] != 1 or sale["customer"] != customer
             or scope(sale, company, day - timedelta(days=3), day)
             or sale.get("custom_ec_cn") or row["status"] != "Delivered"
-            or money(sale["grand_total"]) != row["cod"]):
+            or (not variance and money(sale["grand_total"]) != row["cod"])):
         raise ValueError("Check submitted sale, date, existing CN, delivery and exact COD.")
+    if variance and not historical_difference(sale, cn, row):
+        raise ValueError("Only verified PKR 1 differences on cleared historical sales qualify.")
     old = str(sale.get("custom_cn_number") or "").strip()
     if old and old != cn and not (len(old) == 5 and old.isdigit() and cn.endswith(old)):
         raise ValueError("The existing invoice reference conflicts with this parcel.")

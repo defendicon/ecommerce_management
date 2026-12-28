@@ -144,7 +144,9 @@ async function renderECParcels(frm, dates = {}) {
             ["Buyer / phone","CN / booked","Invoice / date","PKR","Delivery","Review / balance"];
         const widths = excluded ? [40,25,35] : [17,17,17,13,15,21];
         const body = page.map((r,i)=>{
-            const action = manager && r.can_link ?
+            const action = manager && r.variance_link ?
+                '<button type="button" class="btn btn-default btn-xs mt-1" data-variance="'+i+'">Review PKR 1</button>' :
+                manager && r.can_link ?
                 '<button type="button" class="btn btn-default btn-xs mt-1" data-link="'+i+'">Link invoice</button>' : "";
             const sub = value => value === "" || value == null ? "" :
                 '<div class="text-muted small">'+esc(value)+'</div>';
@@ -189,6 +191,29 @@ async function renderECParcels(frm, dates = {}) {
     table.on("click","button[data-ship]",function(){
         const name = page[Number(this.dataset.ship)]?.shipment;
         if (name && current()) frappe.set_route("Form","EC Shipment",name);
+    });
+    table.on("click","button[data-variance]",function(){
+        const row = page[Number(this.dataset.variance)];
+        if (!current() || !row?.variance_link || row.invoices.length !== 1) return;
+        const invoice = row.invoices[0];
+        const info = [invoice,row.buyer,row.cn,row.date,"Invoice PKR "+row.total,
+            "COD PKR "+row.cod,"Open PKR "+row.balance].map(esc).join(" · ");
+        frappe.prompt([
+            {fieldtype:"HTML",fieldname:"details",options:"<p>"+info+"</p>"+
+                __("Only the full CN and a review comment will be saved. The difference remains visible.")},
+            {fieldtype:"Data",fieldname:"evidence",label:__("Original slip or order reference"),reqd:1},
+            {fieldtype:"Check",fieldname:"verified",label:__("I verified the buyer, slip and PKR 1 difference"),reqd:1}
+        ],({verified,evidence})=>{
+            if (!verified || !evidence?.trim()) return;
+            frappe.confirm(__("Link tracking only? Both amounts will stay unchanged.")+"<br>"+info,async()=>{
+                if (!current()) return frappe.msgprint(__("Refresh before linking."));
+                await frappe.call({method:"ecommerce_management.review_actions.link_difference",freeze:true,
+                    args:{review,invoice,cn:row.cn,modified:data.modified,booking_date:row.date,
+                          cod:row.cod,total:row.total,evidence}});
+                frappe.show_alert({message:__("Tracking linked. Amounts unchanged."),indicator:"green"});
+                await renderECParcels(frm,dates);
+            });
+        }, __("Review PKR 1 difference"), __("Review link"));
     });
     table.on("click","button[data-link]",function(){
         const row = page[Number(this.dataset.link)];

@@ -1,6 +1,15 @@
-# Ecommerce Management • 0.3.8
+# Ecommerce Management • 0.3.9
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+
+## 0.3.9 historical tracking differences
+
+For a delivered, zero-balance sale with a unique five-digit legacy reference and
+a positive COD differing by exactly PKR 1, a manager can verify the original slip
+and link the full CN individually. Booking must be within zero to three days.
+The invoice comment records the evidence reference and both amounts. Linked
+differences remain visible in Needs Review under Linked variance. No amount
+is adjusted, netted, archived or made eligible for payment by this action.
 
 ## 0.3.8 linked booking delays
 

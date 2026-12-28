@@ -32,7 +32,19 @@ class Reconciliation(TestCase):
         other = self.match(cod=99)
         self.assertTrue(other["linked"])
         self.assertFalse(other["matched"])
-        self.assertEqual(other["review_category"], "Amount difference")
+        self.assertEqual(other["review_category"], "Linked variance")
+        self.assertTrue(other["needs_review"])
+        self.assertFalse(other["variance_link"])
+
+    def test_variance_only_after_individual_check(self):
+        for amount in (99, 101):
+            r = self.match(cod=amount, date="2026-02-05")
+            self.assertTrue(r["variance_link"])
+            self.assertFalse(r["can_link"] or r["matched"] or r["bulk_ready"])
+        for changes in [dict(cod=98), dict(cod=99, status="Returned"), dict(cod=99, date="2026-02-07")]:
+            self.assertFalse(self.match(**changes)["variance_link"])
+        self.sale["custom_cn_number"] = ""
+        self.assertFalse(self.match(cod=99)["variance_link"])
 
     def test_primary_reason(self):
         self.assertEqual(self.match(date="2026-02-05")["review_category"], "Date difference")
@@ -224,3 +236,25 @@ class ReviewActions(TestCase):
             run()
         self.sale.save.assert_not_called()
         other.save.assert_not_called()
+
+    def test_difference_endpoint(self):
+        sale = self.sale.as_dict.return_value
+        sale.update(custom_cn_number="00001", grand_total=101, outstanding_amount=0)
+        self.sale.grand_total = 101
+        args = dict(self.args, total="101", evidence="Slip 8")
+        with self.assertRaises(ValueError):
+            self.api.link_invoice(**self.args)
+        for bad in [dict(evidence=" "),dict(total="99")]:
+            with self.assertRaises(ValueError):
+                self.api.link_difference(**(args|bad))
+        sale["outstanding_amount"] = 1
+        with self.assertRaises(ValueError):
+            self.api.link_difference(**args)
+        self.sale.save.assert_not_called()
+        sale["outstanding_amount"] = 0
+        self.db.utils.escape_html.side_effect = str
+        self.assertEqual(self.api.link_difference(**args),"INV1")
+        self.assertIn("Slip 8",self.sale.add_comment.call_args.args[1])
+        self.assertEqual(self.sale.custom_ec_cn,"PX00001")
+        self.assertEqual(self.sale.grand_total,101)
+        self.db.new_doc.assert_not_called()

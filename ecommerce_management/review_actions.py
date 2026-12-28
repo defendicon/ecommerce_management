@@ -3,6 +3,7 @@ from datetime import timedelta
 import frappe
 
 from .legacy import as_day
+from .review import money
 from .reconciliation import candidates, exact_reference, scope, validate_link
 
 
@@ -67,7 +68,16 @@ def bulk_link(review, modified, selected):
     return _link_batch(review, modified, frappe.parse_json(selected), bulk=True)
 
 
-def _link_batch(review, modified, items, *, bulk):
+@frappe.whitelist(methods=["POST"])
+def link_difference(review, invoice, cn, modified, booking_date, cod, total, evidence):
+    frappe.only_for(["Accounts Manager", "System Manager"])
+    if not isinstance(evidence, str) or not 1 <= len(evidence.strip()) <= 140:
+        frappe.throw("Provide a slip or order reference.")
+    return _link_batch(review, modified, [dict(invoice=invoice, cn=cn, booking_date=booking_date,
+                        cod=cod, total=total)], bulk=False, evidence=evidence.strip())[0]
+
+
+def _link_batch(review, modified, items, *, bulk, evidence=None):
     if not isinstance(items, list) or not 1 <= len(items) <= 50:
         frappe.throw("Choose 1 to 50 verified invoice links.")
     for field in ("invoice", "cn"):
@@ -92,7 +102,9 @@ def _link_batch(review, modified, items, *, bulk):
         sale.check_permission("write")
         snapshot = sale.as_dict()
         try:
-            validate_link(snapshot, cn, row, cfg.company, cfg.customer)
+            validate_link(snapshot, cn, row, cfg.company, cfg.customer, variance=evidence is not None)
+            if evidence and (sale.name != invoice or money(snapshot["grand_total"]) != money(item["total"])):
+                raise ValueError("Invoice changed. Reload the review.")
             if bulk and (sale.name != invoice or not exact_reference(snapshot, cn, row)):
                 raise ValueError("Only unchanged, exact short-CN matches qualify for bulk linking.")
         except ValueError as error:
@@ -113,5 +125,10 @@ def _link_batch(review, modified, items, *, bulk):
     for sale, cn in prepared:
         sale.custom_ec_cn = cn
         sale.save()
-        sale.add_comment("Comment", "Tracking linked from EC Booking Review " + frappe.utils.escape_html(doc.name))
+        note = "Tracking linked from EC Booking Review " + frappe.utils.escape_html(doc.name)
+        if evidence:
+            note += frappe.utils.escape_html(
+                f" · CN {cn} · Invoice PKR {sale.grand_total} · COD PKR {rows[cn]['cod']}"
+                f" · No amount adjusted · Reference {evidence}")
+        sale.add_comment("Comment", note)
     return [sale.name for sale, cn in prepared]
