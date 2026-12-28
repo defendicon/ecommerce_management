@@ -19,8 +19,8 @@ global.$ = x=>typeof x==="string"?new Element(x):x;
 global.__ = s=>s;
 let hooks;
 const rows = Array.from({length:83},(_,i)=>({cn:"CN-"+i,buyer:"<buyer>",phone:"123",invoices:["I"+i],
-    matched:i<41,returned:i>=65,pending:i===1,needs_review:i>=41&&i<65,missing:false}));
-global.frappe = {ui:{form:{on:(_,h)=>{hooks=h;}}},model:{can_read:()=>true},user:{has_role:()=>false},
+    matched:i<41,returned:i>=65,can_link:i===1,balance:"500",pending:i===1,needs_review:i>=41&&i<65,missing:false}));
+global.frappe = {ui:{form:{on:(_,h)=>{hooks=h;}}},model:{can_read:()=>true},user:{has_role:r=>r==="Accounts Manager"},
     utils:{escape_html:s=>s.replaceAll("<","&lt;")},call:async()=>({message:{rows,start:"2026-09-01",
         end:"2026-12-23",included:53,excluded:[{invoice:"Out",reason:"Outside dates"}]}})};
 require("../ecommerce_management/ecommerce_management/doctype/ec_booking_review/ec_booking_review.js");
@@ -46,5 +46,9 @@ setImmediate(()=>{
     assert.ok(table.body.includes("Outside dates"));
     click("Payment Pending (1)");
     assert.equal(count(),1);
+    assert.ok(table.body.includes('data-link="0"'));
+    assert.ok(table.body.includes('Open PKR 500'));
+    assert.ok(table.body.includes('data-label="Review / balance"'));
+    assert.ok(!table.body.includes('1040px'));
     console.log("Parcel review tabs, search, escaping and pagination passed");
 });

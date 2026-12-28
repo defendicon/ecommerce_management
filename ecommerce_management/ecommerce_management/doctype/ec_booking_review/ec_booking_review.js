@@ -20,6 +20,24 @@ async function renderECParcels(frm, dates = {}) {
         ["Excluded Invoices", data.excluded]
     ];
     const panel = $('<div class="ec-parcels"></div>').appendTo(host.empty());
+    panel.append($(`<style>
+        .ec-parcels {container-type:inline-size; min-width:0; max-width:100%}
+        .ec-parcels .ec-parcel-table {table-layout:fixed; width:100%; min-width:0; margin:0; font-size:13px}
+        .ec-parcels .ec-parcel-table :is(th,td) {padding:8px 6px; white-space:normal; overflow-wrap:anywhere; vertical-align:top}
+        .ec-parcels .ec-parcel-table th {position:sticky; top:0; background:var(--card-bg); z-index:1}
+        .ec-parcels .ec-parcel-table button {max-width:100%; white-space:normal; height:auto}
+        .ec-parcels .ec-parcel-table .small {font-size:12px; margin-top:2px}
+        @container (max-width:820px) {
+            .ec-parcels .ec-parcel-table, .ec-parcels .ec-parcel-table tbody {display:block; border:0}
+            .ec-parcels .ec-parcel-table thead {display:none}
+            .ec-parcels .ec-parcel-table tr {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1px solid var(--border-color); margin-bottom:8px; border-radius:8px}
+            .ec-parcels .ec-parcel-table td {display:block; border:0; min-width:0}
+            .ec-parcels .ec-parcel-table td:before {content:attr(data-label); display:block; font-weight:600; font-size:12px; margin-bottom:3px}
+        }
+        @container (max-width:560px) {
+            .ec-parcels .ec-parcel-table tr {grid-template-columns:repeat(2,minmax(0,1fr))}
+        }
+    </style>`));
     const summary = $('<div class="mb-2"></div>').appendTo(panel);
     summary.append($("<strong>").text(data.included+" / "+(data.included+data.excluded.length)+
         " visible submitted invoices in comparison · "+data.start+" – "+data.end+" "));
@@ -52,21 +70,28 @@ async function renderECParcels(frm, dates = {}) {
             "Visible submitted customer invoices outside the comparison filters."
         ][active]);
         const labels = excluded ? ["Invoice","Date","Reason"] :
-            ["Buyer / phone","Full CN / booked","Invoice or suggestion","Invoice / COD (PKR)","Fee","Delivery","Review / balance",""];
+            ["Buyer / phone","CN / booked","Invoice / date","PKR","Delivery","Review / balance"];
+        const widths = excluded ? [40,25,35] : [17,17,17,13,15,21];
         const body = page.map((r,i)=>{
+            const action = manager && r.can_link ?
+                '<button type="button" class="btn btn-default btn-xs mt-1" data-link="'+i+'">Link invoice</button>' : "";
+            const sub = value => value === "" || value == null ? "" :
+                '<div class="text-muted small">'+esc(value)+'</div>';
             const cells = excluded ? [esc(r.invoice),esc(r.date),esc(r.reason)] : [
-                esc(r.buyer)+"<br>"+esc(r.phone),
-                esc(r.cn)+"<br>"+esc(r.date),
-                r.invoices.map(esc).join("<br>")+"<br>"+esc(r.invoice_date),
-                esc(r.total || "—")+" / "+esc(r.cod),esc(r.fee),
-                esc(r.status)+"<br>"+esc(r.reason),
-                esc(r.issue)+(r.balance!==""?"<br>Open PKR "+esc(r.balance):""),
-                manager && r.can_link ? '<button type="button" class="btn btn-default btn-xs" data-link="'+i+'">Link invoice</button>' : ""
+                esc(r.buyer)+sub(r.phone),
+                esc(r.cn)+sub(r.date),
+                (r.invoices.map(esc).join("<br>") || "—")+sub(r.invoice_date),
+                "COD "+esc(r.cod)+sub(r.total ? "Inv "+r.total : "")+sub("Fee "+r.fee),
+                esc(r.status)+sub(r.reason),
+                esc(r.issue)+sub(r.balance !== "" && r.balance != null ? "Open PKR "+r.balance : "")+
+                    (action ? "<div>"+action+"</div>" : "")
             ];
-            return "<tr>"+cells.map(x=>"<td>"+x+"</td>").join("")+"</tr>";
+            return "<tr>"+cells.map((x,j)=>'<td data-label="'+esc(labels[j])+'">'+x+"</td>").join("")+"</tr>";
         }).join("");
-        table.html('<table class="table table-bordered" style="min-width:'+(excluded?480:1040)+'px"><thead style="position:sticky;top:0;background:var(--card-bg);z-index:1"><tr>'+
-            labels.map(x=>"<th>"+esc(x)+"</th>").join("")+"</tr></thead><tbody>"+body+"</tbody></table>");
+        table.html('<table class="table table-bordered ec-parcel-table"><thead><tr>'+
+            labels.map((x,j)=>'<th scope="col" style="width:'+widths[j]+'%">'+esc(x)+"</th>").join("")+
+            "</tr></thead><tbody>"+body+"</tbody></table>"+
+            (page.length ? "" : '<div class="text-muted p-3">No results in this tab.</div>'));
         pager.empty();
         for (const [label,delta] of [["Previous",-size],["Next",size]]) {
             $('<button type="button" class="btn btn-xs btn-default mr-2"></button>').text(label)
