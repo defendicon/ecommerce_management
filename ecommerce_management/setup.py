@@ -3,11 +3,7 @@ def install():
 
     import frappe
 
-    for courier in ("PostEx", "TCS"):
-        if not frappe.db.exists("EC Courier", courier):
-            frappe.get_doc(dict(doctype="EC Courier", courier_name=courier, enabled=1)).insert()
-    if not frappe.db.get_single_value("EC Settings", "default_courier"):
-        frappe.db.set_single_value("EC Settings", "default_courier", "PostEx")
+    seed_couriers(frappe)
     for kind in ("EC Shipment", "EC Settlement", "EC Booking Review"):
         table = frappe.qb.DocType(kind)
         frappe.qb.update(table).set(table.courier, "PostEx").where(
@@ -84,5 +80,15 @@ def verify_install():
             raise RuntimeError("Incomplete courier migration for " + kind)
     if not cfg.default_courier or not frappe.db.exists("EC Courier", cfg.default_courier):
         raise RuntimeError("Check default courier")
-    return dict(default_courier=cfg.default_courier, site=frappe.local.site, schema="OK", posting=int(cfg.enable_cod_posting or 0),
+    from ecommerce_management import __version__
+    return dict(version=__version__, default_courier=cfg.default_courier, site=frappe.local.site, schema="OK", posting=int(cfg.enable_cod_posting or 0),
                 sync=int(cfg.enable_status_sync or 0))
+
+
+def seed_couriers(frappe):
+    """Frappe validates singleton links before after_install, so seed before setting the link."""
+    for courier in ("PostEx", "TCS"):
+        if not frappe.db.exists("EC Courier", courier):
+            frappe.get_doc(dict(doctype="EC Courier", courier_name=courier, enabled=1)).insert()
+    if not frappe.db.get_single_value("EC Settings", "default_courier"):
+        frappe.db.set_single_value("EC Settings", "default_courier", "PostEx")

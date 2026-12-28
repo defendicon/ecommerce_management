@@ -16,8 +16,7 @@
       "label": "Default Courier",
       "fieldtype": "Link",
       "options": "EC Courier",
-      "reqd": 1,
-      "default": "PostEx"
+      "reqd": 1
     },
     {
       "fieldname": "customer",
