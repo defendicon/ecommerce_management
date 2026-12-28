@@ -8,7 +8,7 @@ from ecommerce_management.review import bookings, money
 
 
 class ECBookingReview(Document):
-    def _rows(self):
+    def _rows(self, *, contacts=False):
         if self.courier != "PostEx":
             frappe.throw("This spreadsheet format supports PostEx only.")
         file = frappe.get_doc("File", {"file_url": self.statement})
@@ -19,7 +19,7 @@ class ECBookingReview(Document):
         with ZipFile(stream) as archive:
             if sum(i.file_size for i in archive.infolist()) > 30000000:
                 frappe.throw("Workbook too large.")
-        rows = bookings(stream)
+        rows = bookings(stream, contacts=contacts)
         if not rows or len(rows) > 5000:
             frappe.throw("Use 1 to 5000 bookings per review.")
         return rows

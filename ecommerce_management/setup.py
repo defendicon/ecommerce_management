@@ -74,6 +74,8 @@ def verify_install():
             raise RuntimeError("Reload EC Courier")
         if not frappe.get_meta("EC Settlement").has_field(field):
             raise RuntimeError("Reload EC Settlement")
+    if not frappe.get_meta("EC Booking Review").has_field("parcel_review"):
+        raise RuntimeError("Reload EC Booking Review")
     cfg = frappe.get_single("EC Settings")
     for kind in ("EC Shipment", "EC Settlement", "EC Booking Review"):
         if not frappe.get_meta(kind).has_field("courier") or frappe.db.exists(kind, {"courier": ["is", "not set"]}):

@@ -1,6 +1,27 @@
-# Ecommerce Management • 0.3.3
+# Ecommerce Management • 0.3.4
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+
+## 0.3.4 parcel review
+
+Reload EC Booking Review, clear the site cache and restart after updating the code.
+Open a saved private PostEx review to see the parcel tabs. Review uses accessible
+submitted invoices for the configured customer. The initial invoice window starts
+three days before the earliest booking and ends on the last booking. Adjust Invoice
+dates to reproduce a historical comparison. Excluded Invoices explains filters for
+visible records only. Searches and tab counts operate on the entire statement.
+
+A matching five-digit suffix requires original slip verification. Delays up to
+three days and missing-CN suggestions never relax archive or settlement rules.
+Missing Invoices means delivered without a matching reference in scope. Payment
+Pending flags open balances for investigation, including differences. Returns
+includes origin transfers and does not establish physical receipt.
+
+Link invoice is a manager action after checking the original slip. It writes only
+the full tracking field and an audit comment on a permitted submitted sale. It
+requires matching COD, a booking within zero to three days of invoicing, no prior
+shipment and no conflicting CN. Contact details are read from the private file on
+demand. The last saved summary is a snapshot. Refresh to update the live tabs.
 
 ## 0.3.2 bulk slips and voucher drafts
 

@@ -1,6 +1,115 @@
+async function renderECParcels(frm, dates = {}) {
+    const host = frm.fields_dict.parcel_review?.$wrapper;
+    if (!host || frm.is_new() || frm.is_dirty()) return;
+    const review = frm.doc.name;
+    const generation = frm.ec_review_generation = (frm.ec_review_generation || 0) + 1;
+    const current = () => frm.doc.name === review && !frm.is_dirty() && generation === frm.ec_review_generation;
+    const esc = x => frappe.utils.escape_html(String(x ?? ""));
+    host.text(__("Matching statement to invoices…"));
+    const {message: data} = await frappe.call({
+        method:"ecommerce_management.review_actions.overview", args:{review,...dates}
+    });
+    if (!current()) return;
+    const manager = ["Accounts Manager","System Manager"].some(role=>frappe.user.has_role(role));
+    const tabs = [
+        ["All Parcels", data.rows], ["Matched", data.rows.filter(r=>r.matched)],
+        ["Needs Review", data.rows.filter(r=>r.needs_review)],
+        ["Missing Invoices", data.rows.filter(r=>r.missing)],
+        ["Returns", data.rows.filter(r=>r.returned)],
+        ["Payment Pending", data.rows.filter(r=>r.pending)],
+        ["Excluded Invoices", data.excluded]
+    ];
+    const panel = $('<div class="ec-parcels"></div>').appendTo(host.empty());
+    const summary = $('<div class="mb-2"></div>').appendTo(panel);
+    summary.append($("<strong>").text(data.included+" / "+(data.included+data.excluded.length)+
+        " visible submitted invoices in comparison · "+data.start+" – "+data.end+" "));
+    $('<button type="button" class="btn btn-xs btn-default">Invoice dates</button>').appendTo(summary)
+        .on("click",()=>frappe.prompt([
+            {fieldname:"from_date",label:__("From"),fieldtype:"Date",reqd:1,default:data.start},
+            {fieldname:"to_date",label:__("To"),fieldtype:"Date",reqd:1,default:data.end}
+        ], values=>renderECParcels(frm, values), __("Invoice date range"), __("Compare")));
+    const nav = $('<div class="mb-2" style="display:flex;gap:5px;flex-wrap:wrap"></div>').appendTo(panel);
+    const search = $('<input type="search" class="form-control mb-2" placeholder="Search buyer, phone, CN or invoice">').appendTo(panel);
+    const note = $('<div class="text-muted small mb-2"></div>').appendTo(panel);
+    const table = $('<div class="table-responsive" style="max-height:52vh;overflow:auto"></div>').appendTo(panel);
+    const pager = $('<div class="mt-2"></div>').appendTo(panel);
+    let active = 0, offset = 0, page = [];
+    const size = 50;
+    function render() {
+        const query = search.val().trim().toLowerCase();
+        const excluded = active === 6;
+        const filtered = tabs[active][1].filter(r=>!query || [r.cn,r.buyer,r.phone,r.invoices,r.invoice,r.reason,r.issue]
+            .join(" ").toLowerCase().includes(query));
+        page = filtered.slice(offset,offset+size);
+        nav.children().each((i,el)=>$(el).toggleClass("btn-primary", i===active).toggleClass("btn-default", i!==active));
+        note.text([
+            "Tabs overlap. A matching short CN still needs slip verification.",
+            "Matching CN, date and COD. Check short CNs before taking action.",
+            "Suggestions never change invoices automatically.",
+            "Delivered parcels without a matching CN in this range. Check suggestions before creating any invoice.",
+            "Courier returns and origin transfers. Confirm physical receipt separately.",
+            "Delivered with an open invoice balance. Check differences before collection.",
+            "Visible submitted customer invoices outside the comparison filters."
+        ][active]);
+        const labels = excluded ? ["Invoice","Date","Reason"] :
+            ["Buyer / phone","Full CN / booked","Invoice or suggestion","Invoice / COD (PKR)","Fee","Delivery","Review / balance",""];
+        const body = page.map((r,i)=>{
+            const cells = excluded ? [esc(r.invoice),esc(r.date),esc(r.reason)] : [
+                esc(r.buyer)+"<br>"+esc(r.phone),
+                esc(r.cn)+"<br>"+esc(r.date),
+                r.invoices.map(esc).join("<br>")+"<br>"+esc(r.invoice_date),
+                esc(r.total || "—")+" / "+esc(r.cod),esc(r.fee),
+                esc(r.status)+"<br>"+esc(r.reason),
+                esc(r.issue)+(r.balance!==""?"<br>Open PKR "+esc(r.balance):""),
+                manager && r.can_link ? '<button type="button" class="btn btn-default btn-xs" data-link="'+i+'">Link invoice</button>' : ""
+            ];
+            return "<tr>"+cells.map(x=>"<td>"+x+"</td>").join("")+"</tr>";
+        }).join("");
+        table.html('<table class="table table-bordered" style="min-width:'+(excluded?480:1040)+'px"><thead style="position:sticky;top:0;background:var(--card-bg);z-index:1"><tr>'+
+            labels.map(x=>"<th>"+esc(x)+"</th>").join("")+"</tr></thead><tbody>"+body+"</tbody></table>");
+        pager.empty();
+        for (const [label,delta] of [["Previous",-size],["Next",size]]) {
+            $('<button type="button" class="btn btn-xs btn-default mr-2"></button>').text(label)
+                .prop("disabled",offset+delta<0||offset+delta>=filtered.length)
+                .on("click",()=>{offset+=delta;render();}).appendTo(pager);
+        }
+        pager.append($("<span>").text((filtered.length?offset+1:0)+"–"+(offset+page.length)+" / "+filtered.length));
+        table.scrollTop(0);
+    }
+    tabs.forEach(([label,rows],i)=>{
+        $('<button type="button" class="btn btn-sm"></button>').text(label+" ("+rows.length+")")
+            .on("click",()=>{active=i;offset=0;render();}).appendTo(nav);
+    });
+    search.on("input",()=>{offset=0;render();});
+    table.on("click","button[data-link]",function(){
+        const row = page[Number(this.dataset.link)];
+        if (!current() || !row?.can_link) return frappe.msgprint(__("Save and refresh the review."));
+        frappe.prompt([{fieldname:"invoice",fieldtype:"Link",options:"Sales Invoice",label:__("Verified invoice"),
+            reqd:1,default:row.invoices.length===1?row.invoices[0]:"",
+            get_query:()=>({filters:{company:data.company,customer:data.customer,currency:"PKR",is_return:0,docstatus:1,
+                posting_date:["between",[frappe.datetime.add_days(row.date,-3),row.date]],grand_total:row.cod}})},
+            {fieldtype:"Check",fieldname:"verified",label:__("I checked the original slip and customer"),reqd:1}],
+        ({invoice,verified})=>{
+            if (!verified) return;
+            frappe.confirm(__("Save the full tracking number on this submitted invoice? No shipment or payment will be created.")+
+                "<br>"+[invoice,row.cn,row.buyer,row.date,"PKR "+row.cod].map(esc).join(" · "),async()=>{
+                    if (!current()) return frappe.msgprint(__("Refresh before linking."));
+                    await frappe.call({method:"ecommerce_management.review_actions.link_invoice",freeze:true,
+                        args:{review,invoice,cn:row.cn,modified:data.modified,booking_date:row.date,cod:row.cod}});
+                    frappe.show_alert({message:__("Invoice linked"),indicator:"green"});
+                    await renderECParcels(frm,dates);
+                });
+        }, __("Link invoice"), __("Review"));
+    });
+    render();
+}
+
 frappe.ui.form.on("EC Booking Review", {
     refresh(frm) {
         if (frm.is_new()) return;
+        if (frappe.model.can_read("Sales Invoice") && frappe.model.can_read("EC Shipment")) {
+            renderECParcels(frm);
+        }
         if (["Accounts Manager", "System Manager"].some(r=>frappe.user.has_role(r))) {
             frm.add_custom_button(__("Match Deliveries"), async ()=>{
                 if (frm.is_dirty()) return frappe.msgprint(__("Save the review first."));
@@ -72,6 +181,7 @@ frappe.ui.form.on("EC Booking Review", {
                                 args: {...dates, review, selected: JSON.stringify(selected)}, freeze:true
                             });
                             dialog.hide();
+                            renderECParcels(frm);
                             frappe.msgprint(__("Archived {0} shipments. Run comparison again to see remaining matches.", [imported]));
                         });
                     }
@@ -83,7 +193,7 @@ frappe.ui.form.on("EC Booking Review", {
                     r.status, r.issue || (r.open_balance ? "Match · balance open" : "Match"), r.suggestions.join(", ")]
                     .map(v => "<td>" + escape(v) + "</td>").join("") + "</tr>");
                 wrapper.html(
-                    "<b>" + (rows.length-count) + " matched · " + count + " for review or already linked</b>" +
+                    escape(dates.from_date)+" – "+escape(dates.to_date)+" · "+rows.length+" invoices<br><b>" + (rows.length-count) + " matched · " + count + " for review or already linked</b>" +
                     "<p>Check original slips. Archive only fully reconciled history. Exclude pending collections and charges.</p>" +
                     "<div class='table-responsive' style='max-height:55vh'><table class='table table-bordered'>" +
                     "<thead><tr><th></th><th>Invoice</th><th>Date</th><th>PKR</th><th>Invoice CN</th><th>PostEx CN</th>" +

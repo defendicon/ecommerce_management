@@ -1,0 +1,110 @@
+"""Parcel-centred comparison. Suggestions never change archive or payment eligibility."""
+from collections import defaultdict
+from datetime import timedelta
+from decimal import Decimal
+
+from .legacy import as_day
+from .review import money
+
+
+def scope(sale, company, start, end):
+    if sale["company"] != company:
+        return "Other company"
+    if sale["is_return"]:
+        return "Credit note"
+    if sale["currency"] != "PKR":
+        return "Other currency"
+    if not start <= as_day(sale["posting_date"]) <= end:
+        return "Outside dates"
+    return ""
+
+
+def candidates(sales, rows, shipments):
+    full, short, no_cn, suffix = (defaultdict(list) for _ in range(4))
+    for cn in rows:
+        suffix[cn[-5:]].append(cn)
+    occupied = {s["invoice"]: s for s in shipments}
+    booked = {s["tracking"]: s for s in shipments}
+    for sale in sales:
+        ref = str(sale.get("custom_ec_cn") or sale.get("custom_cn_number") or "").strip()
+        if not ref and sale["name"] not in occupied:
+            no_cn[as_day(sale["posting_date"]), Decimal(str(sale["grand_total"]))].append(sale)
+        elif len(ref) == 5 and ref.isdigit():
+            short[ref].append(sale)
+        elif ref:
+            full[ref].append(sale)
+
+    result = []
+    for cn, row in rows.items():
+        day, amount = as_day(row["date"]), row["cod"]
+        status = row["status"]
+        returned = "return" in status.lower() or "origin" in status.lower()
+        ship = booked.get(cn)
+        refs = full[cn] + short[cn[-5:]]
+        ambiguous = bool(short[cn[-5:]] and len(suffix[cn[-5:]]) > 1)
+        possible = no_cn[day, amount] if not refs and not ship else []
+        sale = refs[0] if len(refs) == 1 else None
+        linked = bool(sale and sale.get("custom_ec_cn") == cn)
+        exact = False
+        if len(refs) > 1 or ambiguous:
+            issue = "Duplicate or ambiguous CN"
+        elif ship and (not sale or ship["courier"] != "PostEx" or ship["invoice"] != sale["name"]):
+            issue = "Check existing shipment"
+        elif not sale:
+            issue = "Suggested by date and COD" if len(possible) == 1 else (
+                "Multiple possible invoices" if possible else "No invoice found")
+        else:
+            legacy = str(sale.get("custom_cn_number") or "").strip()
+            lag = (day - as_day(sale["posting_date"])).days
+            delta = Decimal(str(sale["grand_total"])) - amount
+            if sale["name"] in occupied and occupied[sale["name"]]["tracking"] != cn:
+                issue = "Invoice already booked elsewhere"
+            elif legacy and legacy != cn and not (len(legacy) == 5 and cn.endswith(legacy)):
+                issue = "Invoice CN conflict"
+            elif ship and (ship.get("sync_error") or ship.get("status") not in (None, "", status)
+                           or ship["return_received"] or money(ship["cod"]) != amount
+                           or money(ship["fee"]) != row["fee"] or as_day(ship["booking_date"]) != day):
+                issue = "Check shipment or return"
+            elif delta:
+                issue = f"Amount review · invoice minus COD {delta:+.2f}"
+                if lag:
+                    issue += f" · {lag:+d} days"
+            elif 1 <= lag <= 3:
+                issue = f"Suggested · booked {lag} day(s) later"
+            elif lag:
+                issue = "Date mismatch"
+            elif status != "Delivered":
+                issue = "Check delivery"
+            else:
+                exact = True
+                issue = "Linked" if linked or ship else "Verify short CN"
+        balance = Decimal(str(sale["outstanding_amount"])) if sale else None
+        if exact and balance == 0:
+            issue += " · " + ("Historical" if amount else "Zero COD")
+        if exact and balance and balance != amount:
+            issue += " · Check balance"
+        result.append(dict(cn=cn, date=str(day), buyer=row.get("buyer", ""), phone=row.get("phone", ""),
+            cod=str(amount), fee=str(row["fee"]), status=status, reason=row.get("reason") or "",
+            invoices=[s["name"] for s in (refs or possible)][:10],
+            invoice_date=str(sale["posting_date"]) if sale else "",
+            balance=str(balance) if sale else "", total=str(sale["grand_total"]) if sale else "",
+            issue=issue, matched=exact, missing=status == "Delivered" and not refs and not ship, returned=returned,
+            pending=bool(status == "Delivered" and sale and not ambiguous and balance > 0 and amount > 0
+                         and (not ship or (ship["invoice"] == sale["name"] and ship["courier"] == "PostEx"
+                                           and not ship["return_received"]))),
+            needs_review=(not exact and not returned) or (exact and balance not in (0, amount)),
+            can_link=bool(not ship and not linked and not ambiguous and len(refs) <= 1
+                          and status == "Delivered" and (not refs or exact or issue.startswith("Suggested ·")))))
+    return result
+
+
+def validate_link(sale, cn, row, company, customer):
+    day = as_day(row["date"])
+    if (sale["docstatus"] != 1 or sale["customer"] != customer
+            or scope(sale, company, day - timedelta(days=3), day)
+            or sale.get("custom_ec_cn") or row["status"] != "Delivered"
+            or money(sale["grand_total"]) != row["cod"]):
+        raise ValueError("Check submitted sale, date, existing CN, delivery and exact COD.")
+    old = str(sale.get("custom_cn_number") or "").strip()
+    if old and old != cn and not (len(old) == 5 and old.isdigit() and cn.endswith(old)):
+        raise ValueError("The existing invoice reference conflicts with this parcel.")

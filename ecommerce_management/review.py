@@ -13,7 +13,7 @@ def money(value):
     return amount
 
 
-def bookings(path):
+def bookings(path, *, contacts=False):
     book = load_workbook(path, read_only=True, data_only=True)
     try:
         rows = book.active.values
@@ -32,6 +32,9 @@ def bookings(path):
                               status=str(data["Current Status"]).strip(),
                               cod=money(data["COD Amount"]), fee=money(data["Delivery Charges"]),
                               reason=data["Undelivered Reason"])
+            if contacts:
+                result[cn].update(buyer=str(data["Name"] or "").strip(),
+                                  phone=str(data["Contact"] or "").strip())
         return result
     finally:
         book.close()
