@@ -19,6 +19,14 @@ def scope(sale, company, start, end):
     return ""
 
 
+def exact_reference(sale, cn, row):
+    old = str(sale.get("custom_cn_number") or "").strip()
+    return (len(cn) > 5 and len(old) == 5 and old.isdigit() and cn.endswith(old)
+            and not sale.get("custom_ec_cn") and as_day(sale["posting_date"]) == as_day(row["date"])
+            and money(sale["grand_total"]) == row["cod"] and row["status"] == "Delivered"
+            and Decimal(str(sale["outstanding_amount"])) in (0, row["cod"]))
+
+
 def candidates(sales, rows, shipments):
     full, short, no_cn, suffix = (defaultdict(list) for _ in range(4))
     for cn in rows:
@@ -93,6 +101,7 @@ def candidates(sales, rows, shipments):
                          and (not ship or (ship["invoice"] == sale["name"] and ship["courier"] == "PostEx"
                                            and not ship["return_received"]))),
             needs_review=(not exact and not returned) or (exact and balance not in (0, amount)),
+            bulk_ready=bool(exact and not ship and exact_reference(sale, cn, row)),
             can_link=bool(not ship and not linked and not ambiguous and len(refs) <= 1
                           and status == "Delivered" and (not refs or exact or issue.startswith("Suggested ·")))))
     return result

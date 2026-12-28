@@ -3,7 +3,7 @@ from datetime import timedelta
 import frappe
 
 from .legacy import as_day
-from .reconciliation import candidates, scope, validate_link
+from .reconciliation import candidates, exact_reference, scope, validate_link
 
 
 def _load(review, write=False):
@@ -57,32 +57,61 @@ def overview(review, from_date=None, to_date=None):
 @frappe.whitelist(methods=["POST"])
 def link_invoice(review, invoice, cn, modified, booking_date, cod):
     frappe.only_for(["Accounts Manager", "System Manager"])
-    if not all(isinstance(x, str) and x.strip() for x in (invoice, cn)):
-        frappe.throw("Select an invoice and a full tracking number.")
+    return _link_batch(review, modified, [dict(invoice=invoice, cn=cn, booking_date=booking_date,
+                                               cod=cod)], bulk=False)[0]
+
+
+@frappe.whitelist(methods=["POST"])
+def bulk_link(review, modified, selected):
+    frappe.only_for(["Accounts Manager", "System Manager"])
+    return _link_batch(review, modified, frappe.parse_json(selected), bulk=True)
+
+
+def _link_batch(review, modified, items, *, bulk):
+    if not isinstance(items, list) or not 1 <= len(items) <= 50:
+        frappe.throw("Choose 1 to 50 verified invoice links.")
+    for field in ("invoice", "cn"):
+        if not all(isinstance(item, dict) and isinstance(item.get(field), str)
+                   and item[field].strip() for item in items):
+            frappe.throw("Select invoices and full tracking numbers.")
+        if len({item[field].strip().casefold() for item in items}) != len(items):
+            frappe.throw("Duplicate invoice or tracking number.")
     doc, cfg, rows = _load(review, write=True)
-    row = rows.get(cn)
-    if (str(doc.modified) != modified or not row or str(as_day(row["date"])) != booking_date
-            or str(row["cod"]) != str(cod)):
+    if str(doc.modified) != modified:
         frappe.throw("Review changed. Refresh before linking.")
     frappe.get_doc("Company", cfg.company, for_update=True)
-    sale = frappe.get_doc("Sales Invoice", invoice, for_update=True)
-    sale.check_permission("read")
-    sale.check_permission("write")
-    try:
-        validate_link(sale.as_dict(), cn, row, cfg.company, cfg.customer)
-    except ValueError as error:
-        frappe.throw(str(error))
-    if (frappe.db.exists("EC Shipment", {"tracking": cn})
-            or frappe.db.exists("EC Shipment", {"invoice": sale.name})):
-        frappe.throw("An existing shipment already uses this invoice or CN.")
-    refs = {"custom_ec_cn": ["in", [cn, cn[-5:]]]}
-    if frappe.get_meta("Sales Invoice").has_field("custom_cn_number"):
-        refs["custom_cn_number"] = ["in", [cn, cn[-5:]]]
-    if (sum(key.endswith(cn[-5:]) for key in rows) != 1 or frappe.get_all("Sales Invoice",
-            filters={"docstatus": 1, "name": ["!=", sale.name], "company": cfg.company,
-                     "customer": cfg.customer}, or_filters=refs, limit_page_length=1)):
-        frappe.throw("Duplicate or ambiguous tracking reference. Review manually.")
-    sale.custom_ec_cn = cn
-    sale.save()
-    sale.add_comment("Comment", "Tracking linked from EC Booking Review " + frappe.utils.escape_html(doc.name))
-    return sale.name
+    prepared = []
+    for item in sorted(items, key=lambda x: x["invoice"]):
+        invoice, cn = item["invoice"], item["cn"]
+        row = rows.get(cn)
+        if (not row or str(as_day(row["date"])) != item.get("booking_date")
+                or str(row["cod"]) != str(item.get("cod"))):
+            frappe.throw("Statement changed. Refresh before linking.")
+        sale = frappe.get_doc("Sales Invoice", invoice, for_update=True)
+        sale.check_permission("read")
+        sale.check_permission("write")
+        snapshot = sale.as_dict()
+        try:
+            validate_link(snapshot, cn, row, cfg.company, cfg.customer)
+            if bulk and (sale.name != invoice or not exact_reference(snapshot, cn, row)):
+                raise ValueError("Only unchanged, exact short-CN matches qualify for bulk linking.")
+        except ValueError as error:
+            frappe.throw(str(error))
+        if (frappe.db.exists("EC Shipment", {"tracking": cn})
+                or frappe.db.exists("EC Shipment", {"invoice": sale.name})):
+            frappe.throw("An existing shipment already uses this invoice or CN.")
+        refs = {"custom_ec_cn": ["in", [cn, cn[-5:]]]}
+        if frappe.get_meta("Sales Invoice").has_field("custom_cn_number"):
+            refs["custom_cn_number"] = ["in", [cn, cn[-5:]]]
+        if (sum(key.endswith(cn[-5:]) for key in rows) != 1 or frappe.get_all("Sales Invoice",
+                filters={"docstatus": 1, "name": ["!=", sale.name], "company": cfg.company,
+                         "customer": cfg.customer}, or_filters=refs, limit_page_length=1)):
+            frappe.throw("Duplicate or ambiguous tracking reference. Review manually.")
+        prepared.append((sale, cn))
+
+    # All writes stay in the same Frappe POST transaction.
+    for sale, cn in prepared:
+        sale.custom_ec_cn = cn
+        sale.save()
+        sale.add_comment("Comment", "Tracking linked from EC Booking Review " + frappe.utils.escape_html(doc.name))
+    return [sale.name for sale, cn in prepared]

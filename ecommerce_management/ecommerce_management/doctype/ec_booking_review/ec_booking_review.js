@@ -46,6 +46,52 @@ async function renderECParcels(frm, dates = {}) {
             {fieldname:"from_date",label:__("From"),fieldtype:"Date",reqd:1,default:data.start},
             {fieldname:"to_date",label:__("To"),fieldtype:"Date",reqd:1,default:data.end}
         ], values=>renderECParcels(frm, values), __("Invoice date range"), __("Compare")));
+    const eligible = data.rows.filter(row=>row.bulk_ready);
+    if (manager && eligible.length) {
+        $('<button type="button" class="btn btn-sm btn-primary ml-2"></button>')
+            .text(__("Bulk Link")+" ("+eligible.length+")").appendTo(summary).on("click",()=>{
+                if (!current()) return frappe.msgprint(__("Refresh before linking."));
+                const dialog = new frappe.ui.Dialog({
+                    title: __("Bulk Link"), size:"extra-large",
+                    fields:[{fieldname:"links",fieldtype:"HTML"}],
+                    primary_action_label:__("Review selected"),
+                    primary_action() {
+                        const chosen = Array.from(box.find("input:checked"), el=>eligible[Number(el.value)]);
+                        if (!chosen.length || chosen.length>50) return frappe.msgprint(__("Select 1 to 50 rows."));
+                        const selected = chosen.map(r=>({invoice:r.invoices[0],cn:r.cn,booking_date:r.date,cod:r.cod}));
+                        const listing = selected.map(r=>esc(r.invoice)+" · "+esc(r.cn)).join("<br>");
+                        frappe.confirm(__("Have you verified the original slips? Save full tracking numbers on {0} submitted invoices? No payment or shipment will be created.",[selected.length])+
+                            "<div style='overflow:auto;max-height:35vh'>"+listing+"</div>",async()=>{
+                            if (!current()) return frappe.msgprint(__("Refresh before linking."));
+                            const {message: linked} = await frappe.call({
+                                method:"ecommerce_management.review_actions.bulk_link",freeze:true,
+                                args:{review,modified:data.modified,selected:JSON.stringify(selected)}
+                            });
+                            dialog.hide();
+                            frappe.show_alert({message:__("Invoices linked: {0}",[linked.length]),indicator:"green"});
+                            await renderECParcels(frm,dates);
+                        });
+                    }
+                });
+                const box = dialog.fields_dict.links.$wrapper;
+                const body = eligible.map((r,i)=>'<tr><td><input type="checkbox" aria-label="Select row '+(i+1)+'" value="'+i+'"></td>'+
+                    [r.invoices[0],r.buyer,r.phone,r.date,r.cn,r.cod].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>");
+                box.html("<p>All eligible matches in this review, regardless of the active tab or search. Check each slip before saving.</p>"+
+                    '<button type="button" class="btn btn-default btn-xs">Select first 50</button> '+
+                    '<button type="button" class="btn btn-default btn-xs">Clear selection</button> '+
+                    '<span>0 selected</span><div style="max-height:50vh;overflow:auto"><table class="table table-bordered">'+
+                    "<thead><tr><th></th><th>Invoice</th><th>Buyer</th><th>Phone</th><th>Date</th><th>Full CN</th><th>COD</th></tr></thead><tbody>"+
+                    body.join("")+"</tbody></table></div>");
+                const count = ()=>box.find("span").text(box.find("input:checked").length+" selected");
+                box.on("change","input",count);
+                box.find("button").eq(0).on("click",()=>{
+                    box.find("input").prop("checked",false).slice(0,50).prop("checked",true);
+                    count();
+                }).text(__("Select first {0}",[Math.min(50,eligible.length)]));
+                box.find("button").eq(1).on("click",()=>{box.find("input").prop("checked",false); count();});
+                dialog.show();
+            });
+    }
     const nav = $('<div class="mb-2" style="display:flex;gap:5px;flex-wrap:wrap"></div>').appendTo(panel);
     const search = $('<input type="search" class="form-control mb-2" placeholder="Search buyer, phone, CN or invoice">').appendTo(panel);
     const note = $('<div class="text-muted small mb-2"></div>').appendTo(panel);

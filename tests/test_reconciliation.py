@@ -138,3 +138,45 @@ class ReviewActions(TestCase):
         with self.assertRaises(PermissionError):
             self.api.link_invoice(**self.args)
         self.sale.save.assert_not_called()
+
+    def batch(self):
+        import json
+        from unittest.mock import MagicMock
+        self.db.parse_json.side_effect = json.loads
+        review = self.db.get_doc("EC Booking Review")
+        previous = self.db.get_doc.side_effect
+        other = MagicMock()
+        other.name = "INV2"
+        self.db.get_doc.side_effect = lambda kind, name, **kw: (other if name == "INV2"
+                                                               else previous(kind, name, **kw))
+        first = self.sale.as_dict.return_value
+        first.update(posting_date="2026-01-02", custom_cn_number="00001", outstanding_amount=0)
+        other.as_dict.return_value = dict(first, name="INV2", custom_cn_number="00002")
+        review._rows.return_value["PX00002"] = dict(review._rows.return_value["PX00001"])
+        items = [dict(cn="PX0000"+n, invoice="INV"+n, booking_date="2026-01-02", cod="100")
+                 for n in ("1","2")]
+        return other, lambda: self.api.bulk_link("R","stamp",json.dumps(items)), items
+
+    def test_bulk_success(self):
+        other, run, _ = self.batch()
+        self.assertEqual(run(), ["INV1", "INV2"])
+        self.assertEqual(other.custom_ec_cn, "PX00002")
+        self.assertEqual(self.sale.custom_ec_cn, "PX00001")
+        self.db.db.commit.assert_not_called()
+        self.db.new_doc.assert_not_called()
+
+    def test_bulk_all_or_none(self):
+        other, run, items = self.batch()
+        row = other.as_dict.return_value
+        for key, value in dict(custom_ec_cn="FULL", custom_cn_number="", posting_date="2026-01-01",
+                               grand_total=99, outstanding_amount=50).items():
+            old = row.get(key)
+            row[key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                run()
+            row[key] = old
+        items[1] = items[0]
+        with self.assertRaises(ValueError):
+            run()
+        self.sale.save.assert_not_called()
+        other.save.assert_not_called()

@@ -19,7 +19,7 @@ global.$ = x=>typeof x==="string"?new Element(x):x;
 global.__ = s=>s;
 let hooks;
 const rows = Array.from({length:83},(_,i)=>({cn:"CN-"+i,buyer:"<buyer>",phone:"123",invoices:["I"+i],
-    matched:i<41,returned:i>=65,can_link:i===1,balance:"500",pending:i===1,needs_review:i>=41&&i<65,missing:false}));
+    matched:i<41,returned:i>=65,bulk_ready:i===1,can_link:i===1,balance:"500",pending:i===1,needs_review:i>=41&&i<65,missing:false}));
 global.frappe = {ui:{form:{on:(_,h)=>{hooks=h;}}},model:{can_read:()=>true},user:{has_role:r=>r==="Accounts Manager"},
     utils:{escape_html:s=>s.replaceAll("<","&lt;")},call:async()=>({message:{rows,start:"2026-09-01",
         end:"2026-12-23",included:53,excluded:[{invoice:"Out",reason:"Outside dates"}]}})};
@@ -32,6 +32,7 @@ setImmediate(()=>{
     const search=nodes.find(x=>x.tag.includes('type="search"'));
     const click=label=>nodes.find(x=>x.label===label).events.click();
     const count=()=>table.body.split("<tbody>")[1].split("<tr>").length-1;
+    assert.ok(nodes.some(x=>x.label==="Bulk Link (1)"));
     assert.equal(count(),50);
     assert.ok(!table.body.includes("<buyer>"));
     click("Next");

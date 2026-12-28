@@ -1,6 +1,15 @@
-# Ecommerce Management • 0.3.5
+# Ecommerce Management • 0.3.6
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+
+## 0.3.6 bulk invoice linking
+
+Managers can select up to 50 delivered parcels with matching dates, amounts and unique
+five-digit invoice references. Bulk Link uses the entire comparison, independent of
+the current tab or search. Review the slips before confirming. The server rechecks
+every selected row before saving full tracking numbers and comments in one request.
+Partial balances, mismatches, already linked sales and existing shipments are excluded.
+No archive, shipment, stock movement or payment is created.
 
 ## 0.3.4 parcel review
 
