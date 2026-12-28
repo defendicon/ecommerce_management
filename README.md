@@ -1,35 +1,28 @@
-# Ecommerce Management
+# Ecommerce Management • 0.2.0
 
-ERPNext v16 development starter for manual Shopify orders and PostEx reconciliation.
-Test on a disposable staging site before rollout. This build has no financial or stock posting.
+Development build for ERPNext and Frappe v16. **Staging only.** Submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
-## Development
+## Operator workflow
 
-Use Python with openpyxl installed. Run from the repository root.
+1. On a disposable site, configure **EC Settings** for one PKR company, online customer, cash or bank account, cost center and separate accountant-approved withholding and booking accounts. Accounts Managers and System Managers can configure and submit, subject to native permissions. Accounts Users can prepare drafts. Grant access only to staff authorized for this company's shipments.
+2. Create a manual Sales Invoice with Shopify order, buyer, phone and tracking. A CN may be added after submission. Use **New EC Shipment** from the submitted sale, verify the amount, booking date and fee, then choose Credit or Paid at booking. One CN per sale. Booking terms and amounts lock on save. Zero COD shipments are excluded from collection.
+3. From **EC Booking Review**, attach a private PostEx XLSX. Save for a read-only comparison of status, fee and COD by CN. Each review covers the active worksheet. An exception does not change a shipment or post a receipt. Check the shipper and dates before using a statement.
+4. Use **Check PostEx Status** on the invoice or have a manager confirm delivery from evidence on the shipment. The optional hourly job checks up to 20 least-recently checked shipments. Verify the merchant GET path on api.postex.pk and the statusCode/dist response with your merchant. Set postex_tracking_path (ending in /{cn}) and postex_token only in private site configuration. Keep sync off until tested. Tracking never marks an invoice paid.
+5. Use **EC COD Overview** for outstanding COD and open fees. In **EC Settlement** enter courier Payment ID, payment date and actual receipt. Paste delivered CNs and enter the voucher's two withholding amounts in PKR. Allocate handwritten cutting separately by credit booking CN, including prior or returned parcels if applicable. A booking charge may be split across vouchers. A single voucher must use one customer and receivable ledger. Partial COD receipts are blocked.
+6. Save and verify the draft. Only a positive exact match can be submitted. Submission allocates gross amounts to invoices and debits net cash and deductions. The booking balance is an operational record. No expense or payable posts at booking. Use an expense account only for fees not already expensed. Previously accrued charges require accountant-approved clearing and separate reconciliation. Never expense the same charge twice. Cancel through EC Settlement to reverse the linked receipt.
+7. A courier return status alone does not restore stock. Inspect the physical parcel and record condition notes and receipt. **Draft Sales Return** opens ERPNext's native form. Check quantities, original stock movement, destination warehouse, damaged items and any previous credit before submitting. Handle refunds and stock-only returns separately.
+
+## Verification
+
+Run from the repository root with openpyxl installed.
 
     python -m unittest discover -s tests -v
     python -m ecommerce_management.review /private/path/bookings.xlsx
 
-The CLI reads the first active sheet and prints aggregates only. Keep courier reports and secrets outside Git.
-The preview function expects verified prior settlements and open credit balances, keyed by CN.
-Allocate handwritten cutting separately from withholding amounts. Cash-paid bookings have no open credit.
-A voucher can cover charges from other shipments. Differences require review.
+On an isolated v16 bench with ERPNext and no outbound integrations, install the app on a disposable test site and migrate. Use synthetic data. Check role permissions and create two delivered PKR sales of 500 each plus a credit booking with an unused fee of 180. Prepare a draft for 780 received, withholding of 20 each and cutting of 180. Enable allow_tests and set ec_disposable_site to the exact test site name in its local config. Run the opt-in test with the saved draft ID.
 
-## Staging
+    bench --site TEST_SITE execute ecommerce_management.staging.round_trip --kwargs '{"draft":"DRAFT_ID"}'
 
-From a v16 bench with ERPNext, get this app from the Git remote, then run
-`bench --site STAGING install-app ecommerce_management`. Installation adds six site-wide
-Sales Invoice fields with list filters for order, buyer, phone and CN.
-Set postex_company, postex_token and postex_tracking_path privately in site configuration.
-Confirm the merchant GET path on api.postex.pk with PostEx, ending in /{cn}.
-The button checks a submitted invoice on demand. It does not persist or change payment status.
-Verify support for hyphenated CNs and the statusCode/dist response against the merchant account.
+This exercises real submission, GL totals, invoice outstanding and cancellation under a savepoint. Use a disposable site because integrations and other external effects cannot be rolled back. Remove test configuration afterwards. Also test duplicate submissions from separate sessions, denied roles, return stock, XLSX exceptions and merchant status changes before rollout.
 
-## Still to implement
-
-- Persist shipment history, validate unique CNs and review unmatched Excel rows.
-- Schedule status checks with retries after merchant validation.
-- Store vouchers with unique payment IDs, lock allocations and check outstanding balances
-  before creating native Payment Entries. Reverse allocations on cancellation.
-- Require physical return inspection before creating credit notes and stock movements.
-- Test Frappe migration, permissions and accounting on staging.
+Keep personal data, statements, credentials and site configurations outside version control.

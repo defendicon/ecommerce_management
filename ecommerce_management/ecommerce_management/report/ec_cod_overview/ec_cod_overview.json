@@ -1,0 +1,10 @@
+{
+  "doctype": "Report",
+  "name": "EC COD Overview",
+  "report_name": "EC COD Overview",
+  "ref_doctype": "EC Shipment",
+  "report_type": "Script Report",
+  "is_standard": "Yes",
+  "module": "Ecommerce Management",
+  "roles": [{"role":"Accounts Manager"},{"role":"Accounts User"},{"role":"System Manager"}]
+}

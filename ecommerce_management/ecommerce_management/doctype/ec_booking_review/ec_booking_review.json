@@ -1,0 +1,53 @@
+{
+  "doctype": "DocType",
+  "name": "EC Booking Review",
+  "module": "Ecommerce Management",
+  "engine": "InnoDB",
+  "fields": [
+    {
+      "fieldname": "statement",
+      "label": "Statement",
+      "fieldtype": "Attach",
+      "reqd": 1
+    },
+    {
+      "fieldname": "summary",
+      "label": "Summary",
+      "fieldtype": "Long Text",
+      "read_only": 1
+    },
+    {
+      "fieldname": "exceptions",
+      "label": "Exceptions",
+      "fieldtype": "Long Text",
+      "read_only": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "Accounts User",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    },
+    {
+      "role": "Accounts Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    },
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    }
+  ],
+  "track_changes": 1,
+  "autoname": "hash",
+  "field_order": [
+    "statement",
+    "summary",
+    "exceptions"
+  ]
+}

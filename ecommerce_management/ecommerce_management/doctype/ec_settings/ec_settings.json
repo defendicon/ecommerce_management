@@ -1,0 +1,85 @@
+{
+  "doctype": "DocType",
+  "name": "EC Settings",
+  "module": "Ecommerce Management",
+  "engine": "InnoDB",
+  "fields": [
+    {
+      "fieldname": "company",
+      "label": "Company",
+      "fieldtype": "Link",
+      "options": "Company",
+      "reqd": 1
+    },
+    {
+      "fieldname": "customer",
+      "label": "Customer",
+      "fieldtype": "Link",
+      "options": "Customer",
+      "reqd": 1
+    },
+    {
+      "fieldname": "receipt_account",
+      "label": "Receipt Account",
+      "fieldtype": "Link",
+      "options": "Account",
+      "reqd": 1
+    },
+    {
+      "fieldname": "income_wh_account",
+      "label": "Income Wh Account",
+      "fieldtype": "Link",
+      "options": "Account"
+    },
+    {
+      "fieldname": "sales_wh_account",
+      "label": "Sales Wh Account",
+      "fieldtype": "Link",
+      "options": "Account"
+    },
+    {
+      "fieldname": "booking_account",
+      "label": "Booking Account",
+      "fieldtype": "Link",
+      "options": "Account"
+    },
+    {
+      "fieldname": "cost_center",
+      "label": "Cost Center",
+      "fieldtype": "Link",
+      "options": "Cost Center",
+      "reqd": 1
+    },
+    {
+      "fieldname": "enable_status_sync",
+      "label": "Enable Status Sync",
+      "fieldtype": "Check"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "Accounts Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    },
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    }
+  ],
+  "track_changes": 1,
+  "issingle": 1,
+  "field_order": [
+    "company",
+    "customer",
+    "receipt_account",
+    "income_wh_account",
+    "sales_wh_account",
+    "booking_account",
+    "cost_center",
+    "enable_status_sync"
+  ]
+}

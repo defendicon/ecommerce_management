@@ -1,0 +1,60 @@
+{
+  "doctype": "Workspace",
+  "name": "Ecommerce Management",
+  "title": "Ecommerce Management",
+  "label": "Ecommerce Management",
+  "module": "Ecommerce Management",
+  "app": "ecommerce_management",
+  "public": 1,
+  "standard": 1,
+  "icon": "shopping-cart",
+  "shortcuts": [
+    {
+      "type": "DocType",
+      "link_to": "Sales Invoice",
+      "label": "Sales Invoices",
+      "doc_view": "List"
+    },
+    {
+      "type": "DocType",
+      "link_to": "EC Shipment",
+      "label": "Shipments",
+      "doc_view": "List"
+    },
+    {
+      "type": "Report",
+      "link_to": "EC COD Overview",
+      "label": "COD Overview",
+      "report_ref_doctype": "EC Shipment"
+    },
+    {
+      "type": "DocType",
+      "link_to": "EC Booking Review",
+      "label": "Booking Reviews",
+      "doc_view": "List"
+    },
+    {
+      "type": "DocType",
+      "link_to": "EC Settlement",
+      "label": "Settlements",
+      "doc_view": "List"
+    },
+    {
+      "type": "DocType",
+      "link_to": "EC Settings",
+      "label": "Settings"
+    }
+  ],
+  "content": "[{\"id\": \"ecquick0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Invoices\", \"col\": 4}}, {\"id\": \"ecquick1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Shipments\", \"col\": 4}}, {\"id\": \"ecquick2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"COD Overview\", \"col\": 4}}, {\"id\": \"ecquick3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Booking Reviews\", \"col\": 4}}, {\"id\": \"ecquick4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settlements\", \"col\": 4}}, {\"id\": \"ecquick5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settings\", \"col\": 4}}]",
+  "roles": [
+    {
+      "role": "Accounts Manager"
+    },
+    {
+      "role": "Accounts User"
+    },
+    {
+      "role": "System Manager"
+    }
+  ]
+}

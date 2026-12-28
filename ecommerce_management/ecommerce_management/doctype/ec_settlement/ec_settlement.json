@@ -1,0 +1,151 @@
+{
+  "doctype": "DocType",
+  "name": "EC Settlement",
+  "module": "Ecommerce Management",
+  "engine": "InnoDB",
+  "fields": [
+    {
+      "fieldname": "payment_id",
+      "label": "Payment Id",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "posting_date",
+      "label": "Posting Date",
+      "fieldtype": "Date",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "voucher",
+      "label": "Voucher",
+      "fieldtype": "Attach"
+    },
+    {
+      "fieldname": "collections",
+      "label": "Collections",
+      "fieldtype": "Table",
+      "options": "EC COD Line",
+      "reqd": 1
+    },
+    {
+      "fieldname": "cuttings",
+      "label": "Cuttings",
+      "fieldtype": "Table",
+      "options": "EC Cutting Line"
+    },
+    {
+      "fieldname": "income_wh",
+      "label": "Income Wh",
+      "fieldtype": "Currency",
+      "precision": "2"
+    },
+    {
+      "fieldname": "sales_wh",
+      "label": "Sales Wh",
+      "fieldtype": "Currency",
+      "precision": "2"
+    },
+    {
+      "fieldname": "received",
+      "label": "Received",
+      "fieldtype": "Currency",
+      "reqd": 1,
+      "in_list_view": 1,
+      "precision": "2"
+    },
+    {
+      "fieldname": "gross",
+      "label": "Gross",
+      "fieldtype": "Currency",
+      "read_only": 1,
+      "precision": "2"
+    },
+    {
+      "fieldname": "cutting",
+      "label": "Cutting",
+      "fieldtype": "Currency",
+      "read_only": 1,
+      "precision": "2"
+    },
+    {
+      "fieldname": "expected",
+      "label": "Expected",
+      "fieldtype": "Currency",
+      "read_only": 1,
+      "precision": "2"
+    },
+    {
+      "fieldname": "difference",
+      "label": "Difference",
+      "fieldtype": "Currency",
+      "read_only": 1,
+      "in_list_view": 1,
+      "precision": "2"
+    },
+    {
+      "fieldname": "payment_entry",
+      "label": "Payment Entry",
+      "fieldtype": "Link",
+      "options": "Payment Entry",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "amended_from",
+      "label": "Amended From",
+      "fieldtype": "Link",
+      "options": "EC Settlement",
+      "read_only": 1,
+      "no_copy": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "Accounts User",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    },
+    {
+      "role": "Accounts Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1,
+      "submit": 1,
+      "cancel": 1,
+      "amend": 1
+    },
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1,
+      "submit": 1,
+      "cancel": 1,
+      "amend": 1
+    }
+  ],
+  "track_changes": 1,
+  "autoname": "hash",
+  "is_submittable": 1,
+  "title_field": "payment_id",
+  "field_order": [
+    "payment_id",
+    "posting_date",
+    "voucher",
+    "collections",
+    "cuttings",
+    "income_wh",
+    "sales_wh",
+    "received",
+    "gross",
+    "cutting",
+    "expected",
+    "difference",
+    "payment_entry",
+    "amended_from"
+  ]
+}
