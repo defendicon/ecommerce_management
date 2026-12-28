@@ -28,7 +28,8 @@ def bookings(path):
             cn = str(data["CNNo"] or "").strip()
             if not cn or cn in result:
                 raise ValueError(f"Missing or duplicate CN on row {number}")
-            result[cn] = dict(status=str(data["Current Status"]).strip(),
+            result[cn] = dict(date=data["BookingDate"], shipper=data["Shipper Name"],
+                              status=str(data["Current Status"]).strip(),
                               cod=money(data["COD Amount"]), fee=money(data["Delivery Charges"]),
                               reason=data["Undelivered Reason"])
         return result

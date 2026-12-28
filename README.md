@@ -1,4 +1,4 @@
-# Ecommerce Management • 0.2.5
+# Ecommerce Management • 0.2.6
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
@@ -71,3 +71,12 @@ Paid at booking. Confirm the courier's actual charges and COD. The request saves
 and creates one shipment in a single transaction. A non-zero COD must match full outstanding.
 A linked shipment opens with View Shipment. Settled means a submitted EC Settlement exists and the
 invoice has no outstanding balance. Invoice cleared can also reflect other payment adjustments.
+
+## 0.2.6 historical invoice comparison
+
+Save a private courier statement in EC Booking Review. Choose Compare Historical Invoices
+and specify the invoice date range. The shipper must match the company. This read-only
+view compares submitted online PKR sales visible to the user, using the app CN first,
+then the optional custom_cn_number. A five-digit suffix is checked for ambiguity within
+the statement and selected invoices. Check all suggested matches against original evidence.
+No invoice edits, shipment imports, payment allocations or ledger postings occur in preview.
