@@ -86,6 +86,8 @@ def calculate(doc):
 
 
 def post(doc):
+    if frappe.get_single("EC Settings").enable_cod_posting != 1:
+        frappe.throw("Payment posting is disabled in EC Settings. Save as draft.")
     cfg, debtors = calculate(doc)
     receipt = frappe.get_doc("Account", cfg.receipt_account)
     if receipt.account_type not in ("Bank", "Cash") or receipt.company != cfg.company:

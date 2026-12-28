@@ -22,7 +22,7 @@ class Voucher(unittest.TestCase):
         with patch.dict(sys.modules, {"frappe": self.db, "frappe.utils": NS(getdate=lambda d: d)}):
             spec.loader.exec_module(self.m)
         self.db.throw.side_effect = ValueError
-        self.db.get_single.return_value = NS(company="Co", customer="Shop", receipt_account="Cash",
+        self.db.get_single.return_value = NS(enable_cod_posting=1, company="Co", customer="Shop", receipt_account="Cash",
             income_wh_account="IT", sales_wh_account="ST", booking_account="Fee", cost_center="HQ")
         self.db.db.get_value.side_effect = lambda dt, *a, **kw: "PKR" if dt == "Account" else None
         self.docs = {("Company", "Co"): NS(default_currency="PKR")}
@@ -48,6 +48,14 @@ class Voucher(unittest.TestCase):
         self.pe.difference_amount = self.pe.unallocated_amount = 0
         self.pe.total_allocated_amount = 1000
         self.pe.received_amount = 780
+
+    def test_posting_off(self):
+        self.db.get_single.return_value.enable_cod_posting = 0
+        self.reject()
+        self.db.new_doc.assert_not_called()
+        self.doc.docstatus = 0
+        self.m.calculate(self.doc)
+        self.assertEqual(self.doc.expected, 780)
 
     def test_bulk(self):
         self.m.post(self.doc)

@@ -21,3 +21,38 @@ def install():
         fields.append(field)
         previous = name
     create_custom_fields({"Sales Invoice": fields}, update=True)
+
+
+def preflight():
+    import frappe
+
+    for name in ("EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
+                 "EC Cutting Line", "EC Booking Review"):
+        if frappe.db.exists("DocType", name):
+            frappe.throw(f"Existing DocType {name}. Review before installing.")
+    meta = frappe.get_meta("Sales Invoice")
+    for key in ("order", "buyer", "phone", "cn", "fee", "terms"):
+        if meta.has_field("custom_ec_" + key):
+            frappe.throw(f"Existing custom_ec_{key} field. Review before installing.")
+    for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management")):
+        if frappe.db.exists(kind, name):
+            frappe.throw(f"Existing {kind} {name}. Review before installing.")
+
+
+def verify_install():
+    import frappe
+
+    for name in ("EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
+                 "EC Cutting Line", "EC Booking Review"):
+        if not frappe.get_meta(name).fields:
+            raise RuntimeError(name)
+    meta = frappe.get_meta("Sales Invoice")
+    for key in ("order", "buyer", "phone", "cn", "fee", "terms"):
+        if not meta.has_field("custom_ec_" + key):
+            raise RuntimeError("Missing invoice field " + key)
+    for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management")):
+        if not frappe.db.exists(kind, name):
+            raise RuntimeError("Missing " + name)
+    cfg = frappe.get_single("EC Settings")
+    return dict(site=frappe.local.site, schema="OK", posting=int(cfg.enable_cod_posting or 0),
+                sync=int(cfg.enable_status_sync or 0))

@@ -53,7 +53,15 @@
     {
       "fieldname": "enable_status_sync",
       "label": "Enable Status Sync",
-      "fieldtype": "Check"
+      "fieldtype": "Check",
+      "default": "0"
+    },
+    {
+      "fieldname": "enable_cod_posting",
+      "label": "Enable COD Payment Posting",
+      "fieldtype": "Check",
+      "default": "0",
+      "description": "Submitting a settlement will submit a real Payment Entry. Leave unchecked for draft review."
     }
   ],
   "permissions": [
@@ -80,6 +88,7 @@
     "sales_wh_account",
     "booking_account",
     "cost_center",
-    "enable_status_sync"
+    "enable_status_sync",
+    "enable_cod_posting"
   ]
 }

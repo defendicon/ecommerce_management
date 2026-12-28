@@ -1,6 +1,6 @@
-# Ecommerce Management • 0.2.0
+# Ecommerce Management • 0.2.1
 
-Development build for ERPNext and Frappe v16. **Staging only.** Submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
 ## Operator workflow
 
@@ -19,7 +19,7 @@ Run from the repository root with openpyxl installed.
     python -m unittest discover -s tests -v
     python -m ecommerce_management.review /private/path/bookings.xlsx
 
-On an isolated v16 bench with ERPNext and no outbound integrations, install the app on a disposable test site and migrate. Use synthetic data. Check role permissions and create two delivered PKR sales of 500 each plus a credit booking with an unused fee of 180. Prepare a draft for 780 received, withholding of 20 each and cutting of 180. Enable allow_tests and set ec_disposable_site to the exact test site name in its local config. Run the opt-in test with the saved draft ID.
+On an isolated v16 bench with ERPNext and no outbound integrations, install the app on a disposable test site and migrate. Use synthetic data. Check role permissions and create two delivered PKR sales of 500 each plus a credit booking with an unused fee of 180. Prepare a draft for 780 received, withholding of 20 each and cutting of 180. On this disposable site only, enable COD payment posting in EC Settings. Enable allow_tests and set ec_disposable_site to the exact test site name in its local config. Run the opt-in test with the saved draft ID.
 
     bench --site TEST_SITE execute ecommerce_management.staging.round_trip --kwargs '{"draft":"DRAFT_ID"}'
 
