@@ -1,4 +1,4 @@
-# Ecommerce Management • 0.2.2
+# Ecommerce Management • 0.2.3
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
@@ -36,3 +36,11 @@ parent group and explicit confirmation. The new Account is saved immediately. Sa
 settings separately to apply its mapping. Reuse existing accounts where suitable.
 Do not infer tax treatment or prior invoice allocation from a payment total alone.
 Setup never posts a voucher or changes past payments.
+
+## Invoice and CN review
+
+For the configured online customer, Sales Invoice offers E-Commerce Details.
+Apply to invoice changes the form only. Save it before creating a shipment.
+On EC Settlement choose a posting date and Paste or Scan CNs. Review up to 200
+tracking numbers per batch. Only eligible rows are added after confirmation.
+The preview does not write to the database. Save and submit recheck eligibility.
