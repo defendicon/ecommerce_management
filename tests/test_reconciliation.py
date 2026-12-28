@@ -59,6 +59,25 @@ class Reconciliation(TestCase):
         for day in (2, 7):
             self.assertFalse(self.match(date=f"2026-02-0{day}")["can_link"])
 
+    def test_linked_delay(self):
+        self.sale["custom_ec_cn"] = self.cn
+        for d in ("04", "05", "06"):
+            result = self.match(date="2026-02-" + d)
+            self.assertTrue(result["linked"])
+            self.assertNotIn("Suggested", result["issue"])
+            self.assertFalse(result["needs_review"] or result["matched"] or result["bulk_ready"])
+        self.sale["outstanding_amount"] = 100
+        self.assertTrue(self.match(date="2026-02-05")["pending"])
+        self.assertFalse(self.match(date="2026-02-05")["needs_review"])
+
+    def test_delay_does_not_hide_exceptions(self):
+        self.sale["custom_ec_cn"] = self.cn
+        for change in [dict(date="2026-02-07"), dict(date="2026-02-02"),
+                       dict(date="2026-02-05", cod=99), dict(date="2026-02-05", status="UnDelivered")]:
+            self.assertTrue(self.match(**change)["needs_review"])
+        self.sale["outstanding_amount"] = 80
+        self.assertEqual(self.match(date="2026-02-05")["review_category"], "Partial or adjusted balance")
+
     def test_difference(self):
         self.sale["outstanding_amount"] = 80
         m = self.match(cod=99)

@@ -54,6 +54,7 @@ def candidates(sales, rows, shipments):
         sale = refs[0] if len(refs) == 1 else None
         linked = bool(sale and sale.get("custom_ec_cn") == cn)
         exact = False
+        linked_delay = False
         category = "Shipment or CN conflict"
         if len(refs) > 1 or ambiguous:
             category = "Duplicate CN"
@@ -83,7 +84,9 @@ def candidates(sales, rows, shipments):
                     issue += f" · {lag:+d} days"
             elif 1 <= lag <= 3:
                 category = "Date difference"
-                issue = f"Suggested · booked {lag} day(s) later"
+                linked_delay = linked and len(cn) > 5 and status == "Delivered"
+                delay = f"Booked {lag} day{'s' if lag > 1 else ''} later"
+                issue = delay if linked else "Suggested · " + delay
             elif lag:
                 category = "Date difference"
                 issue = "Date mismatch"
@@ -93,12 +96,14 @@ def candidates(sales, rows, shipments):
                 exact = True
                 issue = "Linked" if linked else ("Shipment on file" if ship else "Verify short CN")
         balance = Decimal(str(sale["outstanding_amount"])) if sale else None
-        if exact and balance == 0:
+        # A saved full CN can resolve a short delay without becoming an exact date match.
+        reconciled = exact or linked_delay
+        if reconciled and balance == 0:
             issue += " · " + ("Historical" if amount else "Zero COD")
-        if exact and balance and balance != amount:
+        if reconciled and balance and balance != amount:
             category = "Partial or adjusted balance"
             issue += " · Check balance"
-        needs_review = (not exact and not returned) or (exact and balance not in (0, amount))
+        needs_review = not returned and (not reconciled or balance not in (0, amount))
         if status != "Delivered" and not returned and category != "Duplicate CN":
             category = "Undelivered" if status.lower() == "undelivered" else "Check delivery"
         if linked and not exact:

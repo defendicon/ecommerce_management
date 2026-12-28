@@ -1,6 +1,13 @@
-# Ecommerce Management • 0.3.7
+# Ecommerce Management • 0.3.8
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
+
+## 0.3.8 linked booking delays
+
+Delivered rows with a saved full CN and matching COD leave Needs Review when a
+one to three day delay is the only difference. They remain under Linked with the
+delay visible. Matched still requires the same date. No accounting, archive or
+settlement rules change.
 
 ## 0.3.7 review filters
 
