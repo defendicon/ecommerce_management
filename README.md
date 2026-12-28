@@ -1,4 +1,4 @@
-# Ecommerce Management • 0.2.3
+# Ecommerce Management • 0.2.4
 
 Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip and merchant tracking test are pending.
 
@@ -44,3 +44,15 @@ Apply to invoice changes the form only. Save it before creating a shipment.
 On EC Settlement choose a posting date and Paste or Scan CNs. Review up to 200
 tracking numbers per batch. Only eligible rows are added after confirmation.
 The preview does not write to the database. Save and submit recheck eligibility.
+
+## Buyer history and delivery confirmation
+
+Use the two-column E-Commerce Details dialog on a configured online invoice.
+Buyer History checks common full Pakistani mobile formats on up to 50 matching
+submitted PKR sales visible to the user. It cannot infer missing historical phone numbers.
+The app leaves unrelated CN fields unchanged. Apply to invoice edits the form only.
+
+On the EC Shipment list, Accounts Managers and System Managers can select 1–50 shipments,
+choose Verify Deliveries, enter a common evidence reference and review the CNs before confirmation.
+Confirmation writes delivery status and an audit comment, with no payment or stock entry.
+Use only for shipments confirmed delivered by the courier. A blocked row prevents the batch.

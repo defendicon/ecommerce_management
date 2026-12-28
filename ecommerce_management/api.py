@@ -17,17 +17,62 @@ def check_status(invoice):
 
 @frappe.whitelist(methods=["POST"])
 def verify_delivery(shipment, evidence):
-    """Manual review for courier CNs unavailable via the merchant API."""
+    return verify_batch([shipment], evidence)
+
+
+@frappe.whitelist(methods=["POST"])
+def verify_batch(shipments, evidence):
+    from .operations import delivery_allowed, validate_batch
+
     frappe.only_for(["Accounts Manager", "System Manager"])
-    doc = frappe.get_doc("EC Shipment", shipment, for_update=True)
-    doc.check_permission("write")
-    sale = frappe.get_doc("Sales Invoice", doc.invoice)
-    sale.check_permission("read")
-    if (doc.return_received or sale.docstatus != 1 or not isinstance(evidence, str)
-            or not evidence.strip() or len(evidence) > 160):
-        frappe.throw("Enter a delivery evidence reference for an active shipment.")
-    doc.add_comment("Comment", "Manual delivery verification: " + frappe.utils.escape_html(evidence))
-    doc.db_set({"status": "Delivered", "checked_at": frappe.utils.now_datetime(), "sync_error": 0})
+    names = frappe.parse_json(shipments) if isinstance(shipments, str) else shipments
+    try:
+        validate_batch(names, evidence)
+    except ValueError as error:
+        frappe.throw(str(error))
+    cfg = frappe.get_single("EC Settings")
+    checked = []
+    for name in sorted(names):
+        doc = frappe.get_doc("EC Shipment", name, for_update=True)
+        doc.check_permission("write")
+        sale = frappe.get_doc("Sales Invoice", doc.invoice, for_update=True)
+        sale.check_permission("read")
+        if not delivery_allowed(doc, sale, cfg):
+            frappe.throw(f"Check shipment {name}. Batch not applied.")
+        checked.append(doc)
+    for doc in checked:
+        doc.add_comment("Comment", "Manual delivery verification: " + frappe.utils.escape_html(evidence.strip()))
+        doc.db_set({"status": "Delivered", "checked_at": frappe.utils.now_datetime(), "sync_error": 0})
+    return len(checked)
+
+
+@frappe.whitelist(methods=["POST"])
+def buyer_history(phone):
+    from .operations import phone_variants
+
+    frappe.has_permission("Sales Invoice", ptype="read", throw=True)
+    cfg = frappe.get_single("EC Settings")
+    if not cfg.company or not cfg.customer:
+        frappe.throw("Configure EC Settings first.")
+    try:
+        variants = phone_variants(phone)
+    except ValueError as error:
+        frappe.throw(str(error))
+    sales = frappe.get_list("Sales Invoice", filters={
+        "company": cfg.company, "customer": cfg.customer, "is_return": 0, "docstatus": 1,
+        "custom_ec_phone": ["in", variants], "currency": "PKR"
+    }, fields=["name", "posting_date", "custom_ec_order", "custom_ec_cn",
+               "grand_total", "outstanding_amount"], order_by="posting_date desc, creation desc",
+        limit_page_length=50)
+    if sales and frappe.has_permission("EC Shipment", ptype="read"):
+        ships = frappe.get_list("EC Shipment", filters={"invoice": ["in", [r.name for r in sales]]},
+                                fields=["invoice", "status", "return_received", "sync_error"],
+                                limit_page_length=50)
+        statuses = {s.invoice: ("Return received" if s.return_received else
+                    "Check tracking" if s.sync_error else s.status) for s in ships}
+        for row in sales:
+            row["delivery"] = statuses.get(row.name)
+    return sales
 
 
 @frappe.whitelist()
