@@ -160,17 +160,18 @@ def classify(products, items, bundles=()):
             elif sku:
                 row.update(status="missing_in_erp",
                            note="No ERP Item with this code yet. Create it, or "
-                                "pick an existing ERP Item in this row and "
-                                "link it if the product already exists in ERP "
-                                "under a different code.")
+                                "search for an existing ERP Item by code or "
+                                "name in this row and link it if the product "
+                                "already exists in ERP under a different code.")
             else:
                 suggestion = suggested_sku(product["title"], variant["title"], taken)
                 taken.add(suggestion)
                 row.update(status="empty_sku", suggested_sku=suggestion,
                            note="No SKU in Shopify. Confirm a SKU; it is written "
                                 "back to Shopify and used as the ERP Item code. "
-                                "If the item already exists in ERP, pick it in "
-                                "this row and link it instead - nothing is "
+                                "If the item already exists in ERP, search "
+                                "for it by code or name in this row, click it "
+                                "and link it instead - nothing is "
                                 "created. For a combo, write the SKU back and "
                                 "set a bundle recipe on it instead of creating "
                                 "a combo item.")
@@ -260,6 +261,45 @@ def list_product_sync():
                 erp_items=picker[:MAX_PICKER_ITEMS],
                 total_erp_items=len(picker),
                 erp_items_capped=len(picker) > MAX_PICKER_ITEMS)
+
+
+SEARCH_LIMIT = 20
+
+
+@frappe.whitelist(methods=["POST"])
+def search_erp_items(txt=""):
+    """Search existing ERP Items for the manual-link picker.
+
+    Active Items only, matched by Item code or Item name containing the
+    text (case-insensitive); empty text returns the most recently
+    modified items. Non-stock items are included and flagged, so a
+    product kept as non-stock in ERP can still be linked. The EC
+    Settings shipping/fallback items are not products and are excluded.
+    """
+    frappe.has_permission("Item", ptype="read", throw=True)
+    cfg = frappe.get_single("EC Settings")
+    excluded = {cfg.get("shipping_item"), cfg.get("fallback_item")} - {None, ""}
+    text = str(txt or "").strip()[:100]
+    filters = {"disabled": 0}
+    or_filters = None
+    if text:
+        # Escape LIKE wildcards so a typed % or _ matches literally.
+        pattern = "%" + text.replace("\\", "\\\\").replace(
+            "%", "\\%").replace("_", "\\_") + "%"
+        or_filters = {"name": ["like", pattern],
+                      "item_name": ["like", pattern]}
+    rows = frappe.get_list(
+        "Item", filters=filters, or_filters=or_filters,
+        fields=["name", "item_name", "is_stock_item"],
+        order_by="modified desc",
+        # Fetch a few extra so excluding shipping/fallback still
+        # leaves a full page of results.
+        limit_page_length=SEARCH_LIMIT + len(excluded))
+    return [dict(item_code=_get(row, "name"),
+                 item_name=_get(row, "item_name") or "",
+                 is_stock_item=1 if _get(row, "is_stock_item") else 0)
+            for row in rows
+            if _get(row, "name") not in excluded][:SEARCH_LIMIT]
 
 
 def _selection(value, label):

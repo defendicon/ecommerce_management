@@ -172,8 +172,8 @@ Shopify variant is classified:
 | --- | --- | --- |
 | Mapped | SKU matches an ERP Item code, or the variant ID is linked to an ERP Item (the note says which). Name differences are flagged (price differences are expected and ignored). | Optionally update the ERP name from Shopify, push ERP name/SKU to Shopify, or **Unlink selected** to clear a stored variant link. |
 | Bundle mapped — no ERP item needed | An enabled **EC Product Bundle** recipe exists for this Shopify combo SKU (or variant ID); the recipe components are shown instead of an ERP Item. | Nothing to create. Tick the row and choose **Bundle recipe for selected** to view/edit the recipe. Create/update/push/link actions refuse bundle rows. |
-| Missing in ERP | SKU exists in Shopify, no ERP Item with that code. | Tick and **Create selected in ERP** — or, if the product already exists in ERP under a different code, pick that Item in the row and **Link selected to ERP item** (see below). |
-| Empty SKU | The Shopify variant has no SKU, so orders for it cannot import by SKU. A suggested SKU (from the title) is prefilled and editable. | Confirm/edit the SKU, tick, **Create selected in ERP**. The SKU is written back to Shopify first, then the ERP Item is created with that code. If the item already exists in ERP, pick it in the row and **Link selected to ERP item** instead — nothing is created. For a **combo**, instead tick the row and choose **Bundle recipe for selected**: the recipe is set on that SKU (section 6) and no combo Item is created; afterwards **Create selected in ERP** on the bundle row only writes the confirmed SKU back to Shopify and the recipe. |
+| Missing in ERP | SKU exists in Shopify, no ERP Item with that code. | Tick and **Create selected in ERP** — or, if the product already exists in ERP under a different code, search for that Item by code or name in the row, click it, and **Link selected to ERP item** (see below). |
+| Empty SKU | The Shopify variant has no SKU, so orders for it cannot import by SKU. A suggested SKU (from the title) is prefilled and editable. | Confirm/edit the SKU, tick, **Create selected in ERP**. The SKU is written back to Shopify first, then the ERP Item is created with that code. If the item already exists in ERP, search for it by code or name in the row, click it, and **Link selected to ERP item** instead — nothing is created. For a **combo**, instead tick the row and choose **Bundle recipe for selected**: the recipe is set on that SKU (section 6) and no combo Item is created; afterwards **Create selected in ERP** on the bundle row only writes the confirmed SKU back to Shopify and the recipe. |
 | Duplicate SKU | The same SKU is on more than one Shopify variant. | Fix the SKUs in Shopify admin, then Refresh. Sync will not guess. |
 | Conflict | Variant is linked to one Item but its SKU matches another. | Tick and **Unlink selected** to clear the stored link, or fix the SKU in Shopify; sync will not guess. |
 
@@ -186,9 +186,13 @@ the two existing records instead:
 
 1. In the **Shopify Products** dialog, find the Shopify row (Missing in
    ERP or Empty SKU).
-2. In the **ERP Item** column of that row, pick/type the existing ERP
-   Item code (the picker lists active stock items by code and name).
-3. Tick the row and choose **Link selected to ERP item**, then confirm.
+2. In the **ERP Item** column of that row, click **Search existing ERP
+   item…** and type part of the existing item's code or name. Matching
+   active items appear in a dropdown as you type (clicking the box with
+   nothing typed shows the most recently modified items; non-stock
+   items are included and tagged). Click the item — its code fills in
+   and the row is ticked for you.
+3. Choose **Link selected to ERP item**, then confirm.
 
 Linking stores the Shopify product/variant IDs on the existing Item.
 Nothing is created or deleted, and name, price and stock are untouched.
@@ -417,6 +421,7 @@ and are cut from a later payout like other credit charges.
 | Shopify rejected the app credentials (HTTP 401/403 on token exchange) | Wrong Client ID/secret, wrong store URL (use the `*.myshopify.com` host), or the app is not installed on that store. The app and store must be in the same Shopify organization for the client-credentials grant. |
 | Import stops naming a SKU / `(empty SKU)` | Run **Shopify Products** sync from the Item list (section 5): create the ERP Item, link an existing ERP Item to the variant if the product already exists on both sides, confirm a SKU for empty-SKU variants so it is written back to Shopify, set a bundle recipe on the SKU for combos (section 6), or set a fallback item in EC Settings. Older orders with an empty SKU still import once the variant is linked or a recipe carries its variant ID. |
 | Product sync: Duplicate SKU / Conflict | The same SKU is on multiple Shopify variants, or a variant is linked to a different Item than its SKU matches. Fix SKUs in Shopify, or tick the conflict row and **Unlink selected** to clear the stored link; sync never guesses identity. |
+| Item search in a sync row shows "No items found" | The search matches active ERP Items by code or name as you type. Check the spelling, and check the Item is not **disabled** in ERP — disabled items and the EC Settings shipping/fallback items never appear. Clearing the box shows the most recently modified items. |
 | Link refused: already linked to another Item/variant | Links are never stolen silently. The message names the existing link: **Unlink selected** on that mapped row first, then link again. |
 | Link saved but SKU write failed | The ERP link works by variant ID already; only the optional Shopify SKU write failed, usually a missing `write_products` scope. Add the scope, release, re-approve on the store, then link again with **Also write SKU to Shopify** ticked. A SKU with spaces is rejected before saving — enter a proper SKU in the row or link without writing. |
 | HTTP 403 on SKU write-back or pushing items | The app lacks `write_products`, or the store has not approved it. Add the scope in the Dev Dashboard, release a new version, install/approve again on the store, then retry. |

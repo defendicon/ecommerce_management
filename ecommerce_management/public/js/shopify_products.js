@@ -16,12 +16,166 @@
             fields: [{fieldtype: "HTML", fieldname: "products"}]
         });
         const box = dialog.fields_dict.products.$wrapper;
-        let rows = [], erpOnly = [], erpItems = [];
+        let rows = [], erpOnly = [];
 
         const selectedRows = () => Array.from(
             box.find("input.ec-shopify-variant:checked"), el => rows[Number(el.value)]);
         const selectedErp = () => Array.from(
             box.find("input.ec-erp-item:checked"), el => erpOnly[Number(el.value)]);
+
+        // Existing-item search dropdown for manual linking. The panel is
+        // appended to <body> and positioned fixed, because the table
+        // container scrolls (overflow:auto) and would clip a panel
+        // rendered inside a cell.
+        const panel = document.createElement("div");
+        panel.className = "ec-item-search-panel";
+        panel.style.cssText = "position:fixed;z-index:2000;display:none;" +
+            "background:var(--fg-color,#fff);color:var(--text-color,#333);" +
+            "border:1px solid var(--border-color,#d1d8dd);border-radius:6px;" +
+            "box-shadow:0 6px 18px rgba(0,0,0,.18);max-height:260px;overflow:auto";
+        document.body.appendChild(panel);
+        let activeInput = null, searchItems = [], highlighted = -1;
+        let searchTimer = null, searchSeq = 0, suppressFocusSearch = false;
+
+        function closeSearch() {
+            panel.style.display = "none";
+            activeInput = null;
+            searchItems = [];
+            highlighted = -1;
+            if (searchTimer) clearTimeout(searchTimer);
+        }
+
+        function positionPanel() {
+            if (!activeInput) return;
+            const rect = activeInput.getBoundingClientRect();
+            panel.style.left = rect.left + "px";
+            panel.style.width = Math.max(rect.width, 300) + "px";
+            panel.style.display = "block";
+            const height = panel.offsetHeight;
+            panel.style.top = (rect.bottom + 2 + height <= window.innerHeight ||
+                rect.top < height)
+                ? (rect.bottom + 2) + "px"
+                : (rect.top - height - 2) + "px";
+        }
+
+        function renderSearch(state) {
+            if (!activeInput) return;
+            if (state === "loading") {
+                panel.innerHTML = "<div class='text-muted' style='padding:8px 10px'>" +
+                    esc(__("Searching items…")) + "</div>";
+            } else if (!searchItems.length) {
+                panel.innerHTML = "<div class='text-muted' style='padding:8px 10px'>" +
+                    esc(__("No items found. Check the spelling, or that the item is not disabled.")) +
+                    "</div>";
+            } else {
+                panel.innerHTML = searchItems.map((item, i) =>
+                    "<div class='ec-item-search-row' data-index='" + i + "' style='padding:7px 10px;" +
+                    "cursor:pointer;" + (i === highlighted
+                        ? "background:var(--control-bg,#f4f5f6);" : "") + "'>" +
+                    "<div>" + esc(item.item_code) +
+                    (item.is_stock_item ? ""
+                        : " <span class='indicator-pill grey'>" + esc(__("non-stock")) + "</span>") +
+                    "</div>" +
+                    (item.item_name && item.item_name !== item.item_code
+                        ? "<div class='text-muted'>" + esc(item.item_name) + "</div>" : "") +
+                    "</div>").join("");
+            }
+            positionPanel();
+        }
+
+        async function runSearch(input) {
+            const seq = ++searchSeq;
+            renderSearch("loading");
+            try {
+                const {message} = await frappe.call({
+                    method: "ecommerce_management.products.search_erp_items",
+                    args: {txt: input.value || ""}
+                });
+                if (seq !== searchSeq || activeInput !== input) return;
+                searchItems = message || [];
+                highlighted = searchItems.length ? 0 : -1;
+                renderSearch();
+            } catch (error) {
+                if (seq !== searchSeq || activeInput !== input) return;
+                searchItems = [];
+                highlighted = -1;
+                renderSearch();
+            }
+        }
+
+        function scheduleSearch(input) {
+            activeInput = input;
+            if (searchTimer) clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => runSearch(input), 250);
+        }
+
+        function pickItem(index) {
+            const item = searchItems[index];
+            if (!item || !activeInput) return;
+            const input = activeInput;
+            input.value = item.item_code;
+            // Picking an item implies linking this row: tick it.
+            const check = input.closest("tr") &&
+                input.closest("tr").querySelector("input.ec-shopify-variant");
+            if (check && !check.checked) {
+                check.checked = true;
+                check.dispatchEvent(new Event("change", {bubbles: true}));
+            }
+            closeSearch();
+            suppressFocusSearch = true;
+            input.focus();
+            suppressFocusSearch = false;
+        }
+
+        panel.addEventListener("mousedown", event => {
+            const row = event.target.closest(".ec-item-search-row");
+            if (row) {
+                event.preventDefault();
+                pickItem(Number(row.dataset.index));
+            }
+        });
+        const outsideClick = event => {
+            if (activeInput && !panel.contains(event.target) &&
+                event.target !== activeInput) closeSearch();
+        };
+        const closeOnScroll = event => {
+            if (activeInput && event.target !== panel) closeSearch();
+        };
+        document.addEventListener("mousedown", outsideClick);
+        document.addEventListener("scroll", closeOnScroll, true);
+        window.addEventListener("resize", closeSearch);
+        dialog.$wrapper.on("hidden.bs.modal", () => {
+            closeSearch();
+            document.removeEventListener("mousedown", outsideClick);
+            document.removeEventListener("scroll", closeOnScroll, true);
+            window.removeEventListener("resize", closeSearch);
+            panel.remove();
+        });
+
+        box.on("focusin.ec-item-search", "input.ec-link-item", function () {
+            if (suppressFocusSearch) return;
+            activeInput = this;
+            runSearch(this);
+        });
+        box.on("input.ec-item-search", "input.ec-link-item", function () {
+            scheduleSearch(this);
+        });
+        box.on("keydown.ec-item-search", "input.ec-link-item", function (event) {
+            if (event.key === "Escape") {
+                closeSearch();
+            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                if (!searchItems.length) return;
+                event.preventDefault();
+                const step = event.key === "ArrowDown" ? 1 : -1;
+                highlighted = (highlighted + step + searchItems.length) % searchItems.length;
+                renderSearch();
+            } else if (event.key === "Enter") {
+                if (activeInput === this && searchItems.length) {
+                    event.preventDefault();
+                    pickItem(highlighted >= 0 ? highlighted : 0);
+                }
+            }
+        });
 
         async function run(method, args, label) {
             const {message: results} = await frappe.call({method, args, freeze: true});
@@ -39,16 +193,13 @@
         }
 
         async function load() {
+            closeSearch();
             box.html("<p class='text-muted'>" + __("Loading Shopify products…") + "</p>");
             const {message} = await frappe.call({
                 method: "ecommerce_management.products.list_product_sync", freeze: true
             });
             rows = message.rows || [];
             erpOnly = message.erp_only || [];
-            erpItems = message.erp_items || [];
-            const pickerOptions = erpItems.map(item =>
-                "<option value='" + esc(item.item_code) + "'>" +
-                esc(item.item_code) + " — " + esc(item.item_name) + "</option>").join("");
             const body = rows.map((row, i) => {
                 const [color, label] = BADGES[row.status] || ["grey", row.status];
                 const selectable = ["missing_in_erp", "empty_sku", "mapped",
@@ -65,12 +216,15 @@
                       "' value='" + esc(row.sku) + "' style='min-width:150px' title='" +
                       esc(__("SKU written to Shopify only if Link is run with SKU writing ticked")) + "'>"
                     : esc(row.sku);
-                // Existing-item picker for manual linking: the product may
-                // already exist in ERP under a different code.
+                // Existing-item search for manual linking: the product may
+                // already exist in ERP under a different code. Typing
+                // searches ERP items by code or name (search dropdown
+                // above); clicking a result fills in its Item code.
                 const picker = ["missing_in_erp", "empty_sku"].includes(row.status)
                     ? "<input type='text' class='form-control input-xs ec-link-item' data-row='" + i +
-                      "' list='ec-erp-items' placeholder='" +
-                      esc(__("Existing ERP item code")) + "' style='min-width:170px'>"
+                      "' autocomplete='off' placeholder='" +
+                      esc(__("Search existing ERP item…")) +
+                      "' style='min-width:230px;width:100%'>"
                     : "";
                 const diff = row.diff && row.diff.length
                     ? "<div class='text-muted'>" + __("Differs: {0}", [row.diff.join(", ")]) + "</div>"
@@ -98,16 +252,13 @@
                     "only; it appears on imported order lines, never in the Item master. " +
                     "Preview first; only selected rows change, and nothing is deleted. " +
                     "If a product already exists in both ERP and Shopify under a " +
-                    "different code, pick the existing ERP item in its row and Link " +
-                    "it — nothing is created, and order import then uses that item " +
-                    "even if the Shopify SKU differs or is empty. " +
+                    "different code, search for the existing ERP item by code or " +
+                    "name in its row, click it, and Link it — nothing is created, " +
+                    "and order import then uses that item even if the Shopify SKU " +
+                    "differs or is empty. " +
                     "Combos with free gifts use a bundle recipe keyed by the Shopify " +
                     "SKU — no ERP combo item is created for them. " +
                     "Writing to Shopify needs the write_products scope.") + "</p>" +
-                "<datalist id='ec-erp-items'>" + pickerOptions + "</datalist>" +
-                (message.erp_items_capped
-                    ? "<p class='text-muted'>" + __("ERP item picker shows the first {0} of {1} active stock items; type the exact Item code if yours is not listed.",
-                        [erpItems.length, message.total_erp_items]) + "</p>" : "") +
                 "<div style='display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px'>" +
                 "<button type='button' class='btn btn-default btn-xs ec-refresh'>" + __("Refresh") + "</button>" +
                 "<button type='button' class='btn btn-primary btn-xs ec-create'>" +
@@ -129,7 +280,8 @@
                 (rows.length
                     ? "<div class='table-responsive' style='max-height:42vh;overflow:auto'>" +
                       "<table class='table table-bordered'><thead><tr><th></th><th>" + __("Shopify product") +
-                      "</th><th>SKU</th><th>" + __("Shopify price PKR (info only)") + "</th><th>" + __("ERP Item") +
+                      "</th><th>SKU</th><th>" + __("Shopify price PKR (info only)") +
+                      "</th><th style='min-width:250px'>" + __("ERP Item") +
                       "</th><th>" + __("Status") + "</th></tr></thead><tbody>" + body +
                       "</tbody></table></div>" +
                       (message.total_rows > rows.length
@@ -234,7 +386,7 @@
                 });
                 if (entries.some(entry => !entry.item_code)) {
                     return frappe.msgprint(
-                        __("Pick an existing ERP item in every selected row first."));
+                        __("Search and click an existing ERP item in every selected row first."));
                 }
                 confirmRun(__("Link {0} Shopify variants to existing ERP items?", [selected.length]),
                     selected.length,

@@ -820,6 +820,54 @@ class ProductSyncApi(unittest.TestCase):
         self.assertEqual(result["total_erp_items"], 2)
         self.assertFalse(result["erp_items_capped"])
 
+    def test_search_erp_items(self):
+        self.cfg.fallback_item = "FALLBACK"
+        seen = {}
+        found = [product_row(name="SHIP", item_name="Shipping"),
+                 product_row(name="Apricot Scrub 300g Jar",
+                             item_name="Apricot Scrub 300g Jar"),
+                 product_row(name="BLEACH-1", item_name="Bleach Cream",
+                             is_stock_item=0)]
+        found += [product_row(name=f"ITEM-{i}", item_name=f"Item {i}")
+                  for i in range(30)]
+
+        def get_list(doctype, **kw):
+            seen.update(doctype=doctype, **kw)
+            return found[:kw["limit_page_length"]]
+        self.db.get_list.side_effect = get_list
+        results = self.api.search_erp_items("apricot")
+        # Shipping/fallback excluded, non-stock included and flagged,
+        # results capped at 20 even though more rows were fetched.
+        codes = [row["item_code"] for row in results]
+        self.assertNotIn("SHIP", codes)
+        self.assertEqual(len(results), 20)
+        self.assertEqual(results[0]["item_code"], "Apricot Scrub 300g Jar")
+        self.assertEqual(results[1]["is_stock_item"], 0)
+        # Active items only, matched by code OR name, newest first.
+        self.assertEqual(seen["doctype"], "Item")
+        self.assertEqual(seen["filters"], {"disabled": 0})
+        self.assertEqual(seen["or_filters"],
+                         {"name": ["like", "%apricot%"],
+                          "item_name": ["like", "%apricot%"]})
+        self.assertEqual(seen["order_by"], "modified desc")
+        self.db.has_permission.assert_called_with(
+            "Item", ptype="read", throw=True)
+
+    def test_search_erp_items_empty_and_wildcards(self):
+        seen = {}
+        self.db.get_list.side_effect = (
+            lambda doctype, **kw: seen.update(kw) or [])
+        self.assertEqual(self.api.search_erp_items(""), [])
+        self.assertIsNone(seen["or_filters"])  # empty: most recent items
+        self.api.search_erp_items("50%_off\\")
+        # LIKE wildcards in the typed text match literally.
+        self.assertEqual(seen["or_filters"]["name"],
+                         ["like", "%50\\%\\_off\\\\%"])
+        # Permission is enforced before any search runs.
+        self.db.has_permission.side_effect = ValueError("no permission")
+        with self.assertRaisesRegex(ValueError, "no permission"):
+            self.api.search_erp_items("scrub")
+
     def test_create_missing_and_empty_sku_writeback(self):
         self.products = [normalize_product(dict(RAW_PRODUCT, variants=[
             dict(RAW_PRODUCT["variants"][0], sku="NEW-1"),
