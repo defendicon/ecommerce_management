@@ -19,14 +19,17 @@ class DashboardLanding(unittest.TestCase):
         js = (package / "public/js/ec_landing.js").read_text()
         # Exact workspace route only, dashboard roles only, Back-safe.
         self.assertIn('"ecommerce management"', js)
-        self.assertIn("replaceState", js)
-        # Working route is module-prefixed; the short form renders the
-        # workspace in Frappe v16 and must also redirect.
-        self.assertIn(
-            'frappe.set_route("ecommerce-management", "ec-dashboard")', js)
+        # Hard navigation: replaceState + set_route left the workspace
+        # under the dashboard URL on first load until manual refresh.
+        self.assertIn("location.replace", js)
+        self.assertNotIn("history.replaceState", js)
+        self.assertNotIn("frappe.set_route(", js)
         self.assertIn('"/ecommerce-management/ec-dashboard"', js)
-        self.assertIn('normalized[0] === "ec-dashboard"', js)
-        self.assertNotIn('frappe.set_route("ec-dashboard")', js)
+        # Initial-load timing: pathname parsing plus polling, not only
+        # a route-change listener that can miss the first render.
+        self.assertIn("route_from_pathname(location.pathname)", js)
+        self.assertIn("DOMContentLoaded", js)
+        self.assertIn("frappe.ready", js)
 
     def test_dialog_styles_injected_by_js_with_dark_tagging(self):
         package = Path(__file__).resolve().parents[1] / "ecommerce_management"
