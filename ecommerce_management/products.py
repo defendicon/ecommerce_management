@@ -166,7 +166,10 @@ def _bundles():
         limit_page_length=1000)
     if not recipes:
         return []
-    components = frappe.get_list(
+    # Child-table rows have no DocType permissions of their own; the
+    # endpoint already checked the caller's permission, so read them
+    # with get_all (get_list raises PermissionError for child tables).
+    components = frappe.get_all(
         "EC Bundle Component",
         filters={"parent": ["in", [_get(r, "name") for r in recipes]]},
         fields=["parent", "item", "qty", "is_gift"],
