@@ -1,201 +1,207 @@
 {
-  "doctype": "DocType",
-  "name": "EC Settings",
-  "module": "Ecommerce Management",
-  "engine": "InnoDB",
-  "fields": [
-    {
-      "fieldname": "company",
-      "label": "Company",
-      "fieldtype": "Link",
-      "options": "Company",
-      "reqd": 1
-    },
-    {
-      "fieldname": "default_courier",
-      "label": "Default Courier",
-      "fieldtype": "Link",
-      "options": "EC Courier",
-      "reqd": 1
-    },
-    {
-      "fieldname": "customer",
-      "label": "Customer",
-      "fieldtype": "Link",
-      "options": "Customer",
-      "reqd": 1
-    },
-    {
-      "fieldname": "receipt_account",
-      "label": "Receipt Account",
-      "fieldtype": "Link",
-      "options": "Account",
-      "reqd": 1
-    },
-    {
-      "fieldname": "income_wh_account",
-      "label": "Income Wh Account",
-      "fieldtype": "Link",
-      "options": "Account"
-    },
-    {
-      "fieldname": "sales_wh_account",
-      "label": "Sales Wh Account",
-      "fieldtype": "Link",
-      "options": "Account"
-    },
-    {
-      "fieldname": "booking_account",
-      "label": "Booking Account",
-      "fieldtype": "Link",
-      "options": "Account"
-    },
-    {
-      "fieldname": "cost_center",
-      "label": "Cost Center",
-      "fieldtype": "Link",
-      "options": "Cost Center",
-      "reqd": 1
-    },
-    {
-      "fieldname": "enable_status_sync",
-      "label": "Enable Status Sync",
-      "fieldtype": "Check",
-      "default": "0"
-    },
-    {
-      "fieldname": "enable_cod_posting",
-      "label": "Enable COD Payment Posting",
-      "fieldtype": "Check",
-      "default": "0",
-      "description": "Submitting a settlement will submit a real Payment Entry. Leave unchecked for draft review."
-    },
-    {
-      "fieldname": "shopify_section",
-      "label": "Shopify",
-      "fieldtype": "Section Break",
-      "collapsible": 1
-    },
-    {
-      "fieldname": "shopify_store_url",
-      "label": "Shopify Store URL",
-      "fieldtype": "Data",
-      "description": "For example https://your-store.myshopify.com"
-    },
-    {
-      "fieldname": "shopify_client_id",
-      "label": "Shopify Client ID",
-      "fieldtype": "Data",
-      "description": "From the app in the Shopify Dev Dashboard (dev.shopify.com)."
-    },
-    {
-      "fieldname": "shopify_client_secret",
-      "label": "Shopify Client Secret",
-      "fieldtype": "Password",
-      "description": "From the app in the Shopify Dev Dashboard. Stored encrypted; never share it in chat or email."
-    },
-    {
-      "fieldname": "shopify_access_token",
-      "label": "Shopify Access Token (Legacy)",
-      "fieldtype": "Password",
-      "description": "Only for pre-2026 custom apps with a static token. New Dev Dashboard apps use Client ID and Client secret instead. Stored encrypted; never share it in chat or email."
-    },
-    {
-      "fieldname": "shopify_api_version",
-      "label": "Shopify API Version",
-      "fieldtype": "Data",
-      "default": "2025-01"
-    },
-    {
-      "fieldname": "shipping_item",
-      "label": "Shipping Item",
-      "fieldtype": "Link",
-      "options": "Item",
-      "description": "Optional item used for Shopify shipping charges on imported Sales Orders."
-    },
-    {
-      "fieldname": "fallback_item",
-      "label": "Fallback Item",
-      "fieldtype": "Link",
-      "options": "Item",
-      "description": "Optional item used when a Shopify SKU has no matching Item code. Leave empty to stop the import and name the SKU."
-    },
-    {
-      "fieldname": "default_item_group",
-      "label": "Default Item Group",
-      "fieldtype": "Link",
-      "options": "Item Group",
-      "description": "Item group for ERP Items created by Shopify product sync. Leave empty to use the Products group if it exists."
-    },
-    {
-      "fieldname": "invoice_on_dispatch",
-      "label": "Create Sales Invoice on Dispatch",
-      "fieldtype": "Check",
-      "default": "1",
-      "description": "When unchecked, dispatch still creates a draft invoice so the shipment and COD can be tracked; submit it when the parcel is delivered."
-    },
-    {
-      "fieldname": "rounding_tolerance",
-      "label": "Cash Rounding Tolerance (PKR)",
-      "fieldtype": "Currency",
-      "precision": "2",
-      "default": "5",
-      "description": "Largest cash difference on a payout that may post as rounding. Larger differences always block posting."
-    },
-    {
-      "fieldname": "rounding_account",
-      "label": "Rounding Account",
-      "fieldtype": "Link",
-      "options": "Account",
-      "description": "Ledger for small cash rounding differences on courier payouts."
-    },
-    {
-      "fieldname": "dispatch_warehouse",
-      "label": "Dispatch Warehouse",
-      "fieldtype": "Link",
-      "options": "Warehouse",
-      "description": "Warehouse used on imported Sales Orders and Delivery Notes. Leave empty to use item defaults."
-    }
-  ],
-  "permissions": [
-    {
-      "role": "Accounts Manager",
-      "read": 1,
-      "write": 1,
-      "create": 1
-    },
-    {
-      "role": "System Manager",
-      "read": 1,
-      "write": 1,
-      "create": 1
-    }
-  ],
-  "track_changes": 1,
-  "issingle": 1,
-  "field_order": [
-    "company",
-    "default_courier",
-    "customer",
-    "receipt_account",
-    "income_wh_account",
-    "sales_wh_account",
-    "booking_account",
-    "cost_center",
-    "enable_status_sync",
-    "enable_cod_posting",
-    "shopify_section",
-    "shopify_store_url",
-    "shopify_client_id",
-    "shopify_client_secret",
-    "shopify_access_token",
-    "shopify_api_version",
-    "shipping_item",
-    "fallback_item",
-    "default_item_group",
-    "invoice_on_dispatch",
-    "rounding_tolerance",
-    "rounding_account",
-    "dispatch_warehouse"
-  ]
+ "doctype": "DocType",
+ "name": "EC Settings",
+ "module": "Ecommerce Management",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "default_courier",
+   "label": "Default Courier",
+   "fieldtype": "Link",
+   "options": "EC Courier",
+   "reqd": 1
+  },
+  {
+   "fieldname": "customer",
+   "label": "Customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "reqd": 1
+  },
+  {
+   "fieldname": "receipt_account",
+   "label": "Receipt Account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "reqd": 1
+  },
+  {
+   "fieldname": "income_wh_account",
+   "label": "Income Wh Account",
+   "fieldtype": "Link",
+   "options": "Account"
+  },
+  {
+   "fieldname": "sales_wh_account",
+   "label": "Sales Wh Account",
+   "fieldtype": "Link",
+   "options": "Account"
+  },
+  {
+   "fieldname": "booking_account",
+   "label": "Booking Account",
+   "fieldtype": "Link",
+   "options": "Account"
+  },
+  {
+   "fieldname": "cost_center",
+   "label": "Cost Center",
+   "fieldtype": "Link",
+   "options": "Cost Center",
+   "reqd": 1
+  },
+  {
+   "fieldname": "enable_status_sync",
+   "label": "Enable Status Sync",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "enable_cod_posting",
+   "label": "Enable COD Payment Posting",
+   "fieldtype": "Check",
+   "default": "0",
+   "description": "Submitting a settlement will submit a real Payment Entry. Leave unchecked for draft review."
+  },
+  {
+   "fieldname": "shopify_section",
+   "label": "Shopify",
+   "fieldtype": "Section Break",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "shopify_store_url",
+   "label": "Shopify Store URL",
+   "fieldtype": "Data",
+   "description": "For example https://your-store.myshopify.com"
+  },
+  {
+   "fieldname": "shopify_client_id",
+   "label": "Shopify Client ID",
+   "fieldtype": "Data",
+   "description": "From the app in the Shopify Dev Dashboard (dev.shopify.com)."
+  },
+  {
+   "fieldname": "shopify_client_secret",
+   "label": "Shopify Client Secret",
+   "fieldtype": "Password",
+   "description": "From the app in the Shopify Dev Dashboard. Stored encrypted; never share it in chat or email."
+  },
+  {
+   "fieldname": "shopify_access_token",
+   "label": "Shopify Access Token (Legacy)",
+   "fieldtype": "Password",
+   "description": "Only for pre-2026 custom apps with a static token. New Dev Dashboard apps use Client ID and Client secret instead. Stored encrypted; never share it in chat or email."
+  },
+  {
+   "fieldname": "shopify_api_version",
+   "label": "Shopify API Version",
+   "fieldtype": "Data",
+   "default": "2025-01"
+  },
+  {
+   "fieldname": "shopify_cutover_date",
+   "label": "Shopify Cutover Date",
+   "fieldtype": "Date",
+   "description": "Orders created before this date are marked Old \u2014 before cutover in the Shopify Orders dialog and need explicit confirmation to import. Leave empty to use the latest Historical Clearance cutover date, if any."
+  },
+  {
+   "fieldname": "shipping_item",
+   "label": "Shipping Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "description": "Optional item used for Shopify shipping charges on imported Sales Orders."
+  },
+  {
+   "fieldname": "fallback_item",
+   "label": "Fallback Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "description": "Optional item used when a Shopify SKU has no matching Item code. Leave empty to stop the import and name the SKU."
+  },
+  {
+   "fieldname": "default_item_group",
+   "label": "Default Item Group",
+   "fieldtype": "Link",
+   "options": "Item Group",
+   "description": "Item group for ERP Items created by Shopify product sync. Leave empty to use the Products group if it exists."
+  },
+  {
+   "fieldname": "invoice_on_dispatch",
+   "label": "Create Sales Invoice on Dispatch",
+   "fieldtype": "Check",
+   "default": "1",
+   "description": "When unchecked, dispatch still creates a draft invoice so the shipment and COD can be tracked; submit it when the parcel is delivered."
+  },
+  {
+   "fieldname": "rounding_tolerance",
+   "label": "Cash Rounding Tolerance (PKR)",
+   "fieldtype": "Currency",
+   "precision": "2",
+   "default": "5",
+   "description": "Largest cash difference on a payout that may post as rounding. Larger differences always block posting."
+  },
+  {
+   "fieldname": "rounding_account",
+   "label": "Rounding Account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "description": "Ledger for small cash rounding differences on courier payouts."
+  },
+  {
+   "fieldname": "dispatch_warehouse",
+   "label": "Dispatch Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "description": "Warehouse used on imported Sales Orders and Delivery Notes. Leave empty to use item defaults."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "track_changes": 1,
+ "issingle": 1,
+ "field_order": [
+  "company",
+  "default_courier",
+  "customer",
+  "receipt_account",
+  "income_wh_account",
+  "sales_wh_account",
+  "booking_account",
+  "cost_center",
+  "enable_status_sync",
+  "enable_cod_posting",
+  "shopify_section",
+  "shopify_store_url",
+  "shopify_client_id",
+  "shopify_client_secret",
+  "shopify_access_token",
+  "shopify_api_version",
+  "shipping_item",
+  "fallback_item",
+  "default_item_group",
+  "invoice_on_dispatch",
+  "rounding_tolerance",
+  "rounding_account",
+  "dispatch_warehouse"
+ ]
 }

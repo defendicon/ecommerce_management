@@ -67,7 +67,8 @@ def preflight():
         for key in keys:
             if meta.has_field("custom_ec_" + key):
                 frappe.throw(f"Existing custom_ec_{key} field on {doctype}. Review before installing.")
-    for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management")):
+    for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management"),
+                       ("Page", "ec-dashboard")):
         if frappe.db.exists(kind, name):
             frappe.throw(f"Existing {kind} {name}. Review before installing.")
 
@@ -93,7 +94,7 @@ def verify_install():
         if not item_meta.has_field("custom_ec_" + key):
             raise RuntimeError("Missing Item field " + key + "; run bench migrate")
     for field in ("shopify_store_url", "shopify_client_id", "shopify_client_secret",
-                  "shopify_access_token", "shopify_api_version",
+                  "shopify_access_token", "shopify_api_version", "shopify_cutover_date",
                   "shipping_item", "fallback_item", "default_item_group",
                   "invoice_on_dispatch",
                   "rounding_tolerance", "rounding_account", "dispatch_warehouse"):
@@ -106,7 +107,8 @@ def verify_install():
         raise RuntimeError("Reload EC Settlement: missing rounding")
     if not frappe.get_meta("EC Cutting Line").has_field("auto_allocated"):
         raise RuntimeError("Reload EC Cutting Line: missing auto_allocated")
-    for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management")):
+    for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management"),
+                       ("Page", "ec-dashboard")):
         if not frappe.db.exists(kind, name):
             raise RuntimeError("Missing " + name)
     for key in ("cn", "fee", "terms"):

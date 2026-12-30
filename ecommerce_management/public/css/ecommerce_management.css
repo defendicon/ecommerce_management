@@ -18,19 +18,68 @@
  *   .ec-empty        empty state
  */
 
+
+/* Colour tokens: light mode follows Frappe variables with fallbacks;
+   dark mode uses explicit values because some themes (and custom desk
+   themes) leave --card-bg / --control-bg light while text turns light,
+   which produced white summary boxes with unreadable text. */
+.ec-ui, .ec-search-panel {
+    --ec-surface: var(--card-bg, #ffffff);
+    --ec-surface-2: var(--control-bg, #f4f5f6);
+    --ec-text: var(--text-color, #1f272e);
+    --ec-muted: var(--text-muted, #6c757d);
+    --ec-border: var(--border-color, #e2e6e9);
+}
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-ui,
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-search-panel,
+.ec-ui[data-theme-mode="dark"] {
+    --ec-surface: #232323;
+    --ec-surface-2: #2b2b2b;
+    --ec-text: #f5f5f5;
+    --ec-muted: #bdbdbd;
+    --ec-border: #3f3f3f;
+    color: var(--ec-text);
+}
+/* Explicit dark surfaces for every component, belt and braces: even if a
+   token above is overridden by the theme, these stay dark with light text. */
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-ui :is(
+    .ec-summary, .ec-table-wrap, .ec-table th, .ec-tab, .ec-kpi,
+    .ec-panel, .ec-search input, .ec-search-panel, input, select, textarea) {
+    background-color: #232323;
+    color: #f5f5f5;
+    border-color: #3f3f3f;
+}
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-ui :is(
+    .ec-summary, .ec-table th) { background-color: #2b2b2b; }
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-ui .ec-table td {
+    color: #f5f5f5; border-color: #3f3f3f;
+}
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-ui .ec-tab.active {
+    background-color: var(--primary, #2490ef); color: #ffffff;
+}
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-ui
+    :is(.btn-default, .btn:not(.btn-primary)) {
+    background-color: #2b2b2b; color: #f5f5f5; border-color: #3f3f3f;
+}
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-ui :is(
+    .ec-muted, .ec-note, .ec-kpi-label, .ec-kpi-sub, .ec-section-title,
+    .ec-chart-label, .ec-chart-money, .ec-empty, .ec-selected-count) {
+    color: #bdbdbd;
+}
+
 .ec-ui {
     font-size: 13px;
-    color: var(--text-color);
+    color: var(--ec-text);
     min-width: 0;
 }
 .ec-ui p { margin: 0 0 8px; }
 .ec-title { font-weight: 600; }
-.ec-muted { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
-.ec-note { color: var(--text-muted); font-size: 12px; margin-top: 4px; }
+.ec-muted { color: var(--ec-muted); font-size: 12px; margin-top: 2px; }
+.ec-note { color: var(--ec-muted); font-size: 12px; margin-top: 4px; }
 .ec-money { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ec-section-title {
     font-size: 11px; font-weight: 700; text-transform: uppercase;
-    letter-spacing: .05em; color: var(--text-muted);
+    letter-spacing: .05em; color: var(--ec-muted);
     margin: 14px 0 8px;
 }
 
@@ -38,23 +87,23 @@
 .ec-summary {
     display: flex; gap: 12px; align-items: flex-start;
     justify-content: space-between;
-    background: var(--control-bg);
-    border: 1px solid var(--border-color);
+    background: var(--ec-surface-2);
+    border: 1px solid var(--ec-border);
     border-radius: 8px; padding: 10px 12px; margin-bottom: 10px;
 }
 .ec-summary p { margin: 0; }
 .ec-summary details { white-space: nowrap; }
 .ec-summary details p {
     white-space: normal; max-width: 560px; margin-top: 6px;
-    color: var(--text-muted);
+    color: var(--ec-muted);
 }
 .ec-summary summary { cursor: pointer; color: var(--primary); font-weight: 600; }
 
 /* Filter tabs / pills with counts */
 .ec-tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .ec-tab {
-    border: 1px solid var(--border-color);
-    background: var(--card-bg); color: var(--text-color);
+    border: 1px solid var(--ec-border);
+    background: var(--ec-surface); color: var(--ec-text);
     border-radius: 999px; padding: 4px 12px; cursor: pointer;
     font-size: 12px; line-height: 1.5;
 }
@@ -69,24 +118,24 @@
 /* Toolbar with grouped actions */
 .ec-toolbar {
     display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
-    border-top: 1px solid var(--border-color);
-    border-bottom: 1px solid var(--border-color);
+    border-top: 1px solid var(--ec-border);
+    border-bottom: 1px solid var(--ec-border);
     padding: 8px 0; margin-bottom: 8px;
 }
 .ec-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ec-group + .ec-group {
-    border-left: 1px solid var(--border-color); padding-left: 14px;
+    border-left: 1px solid var(--ec-border); padding-left: 14px;
 }
 .ec-selected-count {
     margin-left: auto; white-space: nowrap;
-    color: var(--text-muted); font-size: 12px;
+    color: var(--ec-muted); font-size: 12px;
 }
 
 /* Tables */
 .ec-table-wrap {
     max-height: 52vh; overflow: auto;
-    border: 1px solid var(--border-color); border-radius: 8px;
-    background: var(--card-bg);
+    border: 1px solid var(--ec-border); border-radius: 8px;
+    background: var(--ec-surface);
 }
 .ec-table {
     margin: 0; width: 100%; border-collapse: separate; border-spacing: 0;
@@ -94,15 +143,15 @@
 }
 .ec-table th {
     position: sticky; top: 0; z-index: 2;
-    background: var(--control-bg);
+    background: var(--ec-surface-2);
     text-align: left; font-size: 11px; text-transform: uppercase;
-    letter-spacing: .04em; color: var(--text-muted);
-    padding: 8px 10px; border-bottom: 1px solid var(--border-color);
+    letter-spacing: .04em; color: var(--ec-muted);
+    padding: 8px 10px; border-bottom: 1px solid var(--ec-border);
     white-space: nowrap;
 }
 .ec-table td {
     padding: 8px 10px; vertical-align: top;
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--ec-border);
     overflow-wrap: anywhere;
 }
 .ec-table tbody tr:nth-child(even) { background: rgba(127, 127, 127, .045); }
@@ -121,37 +170,37 @@
 .ec-badge-blue { background: rgba(36, 144, 239, .14); color: #1565c0; }
 .ec-badge-amber { background: rgba(255, 152, 0, .16); color: #9c5c00; }
 .ec-badge-red { background: rgba(220, 53, 69, .13); color: #b02a37; }
-.ec-badge-grey { background: rgba(127, 127, 127, .16); color: var(--text-muted); }
-[data-theme-mode="dark"] .ec-badge-green { color: #6fdc8c; }
-[data-theme-mode="dark"] .ec-badge-blue { color: #7ab8f5; }
-[data-theme-mode="dark"] .ec-badge-amber { color: #ffbe55; }
-[data-theme-mode="dark"] .ec-badge-red { color: #ff8585; }
+.ec-badge-grey { background: rgba(127, 127, 127, .16); color: var(--ec-muted); }
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-badge-green { color: #6fdc8c; }
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-badge-blue { color: #7ab8f5; }
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-badge-amber { color: #ffbe55; }
+:is([data-theme-mode="dark"], html.dark, body.dark) .ec-badge-red { color: #ff8585; }
 
 /* Prominent search input (link-existing-item, parcel search, order search) */
 .ec-search { position: relative; min-width: 240px; margin-bottom: 8px; }
 .ec-search svg {
     position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
-    width: 14px; height: 14px; color: var(--text-muted);
+    width: 14px; height: 14px; color: var(--ec-muted);
     pointer-events: none;
 }
 .ec-search input {
     width: 100%; padding-left: 28px;
     border: 1.5px solid var(--primary); border-radius: 6px;
-    background: var(--card-bg); color: var(--text-color);
+    background: var(--ec-surface); color: var(--ec-text);
 }
 .ec-search-inline { margin-bottom: 0; min-width: 260px; }
 
 /* Item-search dropdown panel (appended to body, fixed position) */
 .ec-search-panel {
     position: fixed; z-index: 2000; display: none;
-    background: var(--card-bg); color: var(--text-color);
-    border: 1px solid var(--border-color); border-radius: 6px;
+    background: var(--ec-surface); color: var(--ec-text);
+    border: 1px solid var(--ec-border); border-radius: 6px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
     max-height: 260px; overflow: auto; font-size: 13px;
 }
 .ec-search-panel .ec-search-row { padding: 7px 10px; cursor: pointer; }
-.ec-search-panel .ec-search-row.highlighted { background: var(--control-bg); }
-.ec-search-panel .ec-search-state { padding: 8px 10px; color: var(--text-muted); }
+.ec-search-panel .ec-search-row.highlighted { background: var(--ec-surface-2); }
+.ec-search-panel .ec-search-state { padding: 8px 10px; color: var(--ec-muted); }
 
 /* Totals / summary cards */
 .ec-cards { display: flex; gap: 16px; flex-wrap: wrap; }
@@ -160,9 +209,9 @@
 .ec-card .ec-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Empty state + pager */
-.ec-empty { padding: 28px; text-align: center; color: var(--text-muted); }
+.ec-empty { padding: 28px; text-align: center; color: var(--ec-muted); }
 .ec-pager { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
-.ec-pager .ec-pager-count { color: var(--text-muted); }
+.ec-pager .ec-pager-count { color: var(--ec-muted); }
 
 /* Booking-review parcel table keeps its card layout on narrow screens */
 .ec-parcels { container-type: inline-size; min-width: 0; max-width: 100%; }
@@ -173,14 +222,14 @@
     .ec-parcels .ec-parcel-table thead { display: none; }
     .ec-parcels .ec-parcel-table tr {
         display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-        border: 1px solid var(--border-color);
+        border: 1px solid var(--ec-border);
         margin-bottom: 8px; border-radius: 8px;
     }
     .ec-parcels .ec-parcel-table td { display: block; border: 0; min-width: 0; }
     .ec-parcels .ec-parcel-table td:before {
         content: attr(data-label); display: block; font-weight: 600;
         font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
-        color: var(--text-muted); margin-bottom: 3px;
+        color: var(--ec-muted); margin-bottom: 3px;
     }
 }
 @container (max-width: 560px) {
@@ -191,4 +240,88 @@
     .ec-summary { flex-direction: column; }
     .ec-group + .ec-group { border-left: none; padding-left: 0; }
     .ec-selected-count { margin-left: 0; }
+}
+
+/* Dashboard landing page (ec-dashboard) */
+.ec-dashboard { max-width: 1280px; }
+.ec-kpis {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px; margin-bottom: 12px;
+}
+.ec-kpi {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+    text-align: left; cursor: pointer;
+    background: var(--ec-surface); color: var(--ec-text);
+    border: 1px solid var(--ec-border); border-radius: 10px;
+    padding: 14px 16px;
+}
+.ec-kpi:hover { border-color: var(--primary); }
+.ec-kpi-label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .05em; color: var(--ec-muted);
+}
+.ec-kpi-value { font-size: 24px; font-weight: 700; line-height: 1.25;
+    font-variant-numeric: tabular-nums; }
+.ec-kpi-sub { font-size: 12px; color: var(--ec-muted); }
+.ec-panels {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px; margin-bottom: 12px;
+}
+.ec-panel {
+    background: var(--ec-surface); color: var(--ec-text);
+    border: 1px solid var(--ec-border); border-radius: 10px;
+    padding: 6px 16px 16px; min-width: 0;
+}
+.ec-panel-wide { grid-column: 1 / -1; }
+.ec-panel .ec-table-wrap { max-height: none; }
+.ec-chart {
+    display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 8px; align-items: end; margin-top: 8px;
+}
+.ec-chart-week { text-align: center; min-width: 0; }
+.ec-chart-bars {
+    display: flex; align-items: flex-end; justify-content: center;
+    gap: 3px; height: 120px;
+    border-bottom: 1px solid var(--ec-border);
+}
+.ec-bar { width: 16px; min-height: 2px; border-radius: 3px 3px 0 0; }
+.ec-bar-delivered { background: var(--primary); }
+.ec-bar-returns { background: rgba(220, 53, 69, .75); }
+.ec-chart-count { font-weight: 600; margin-top: 6px;
+    font-variant-numeric: tabular-nums; }
+.ec-chart-label { color: var(--ec-muted); font-size: 11px; }
+.ec-chart-money { color: var(--ec-muted); font-size: 11px;
+    font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ec-chart-legend { margin-top: 10px; }
+@media (max-width: 900px) {
+    .ec-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ec-panels { grid-template-columns: minmax(0, 1fr); }
+    .ec-kpi-value { font-size: 20px; }
+}
+@media (max-width: 560px) {
+    .ec-kpis { grid-template-columns: minmax(0, 1fr); }
+    .ec-bar { width: 10px; }
+}
+
+/* Dialog shell in dark mode: if the theme leaves the modal white while
+   text turns light, force the whole dialog dark when it holds ec-ui. */
+:is([data-theme-mode="dark"], html.dark, body.dark)
+    .modal-content:has(.ec-ui),
+:is([data-theme-mode="dark"], html.dark, body.dark)
+    .modal-content:has(.ec-ui) :is(.modal-header, .modal-body, .modal-footer) {
+    background-color: #1c1c1c;
+    color: #f5f5f5;
+    border-color: #3f3f3f;
+}
+:is([data-theme-mode="dark"], html.dark, body.dark)
+    .modal-content:has(.ec-ui) :is(.modal-title, label, .control-label) {
+    color: #f5f5f5;
+}
+
+/* Pre-cutover Shopify orders: muted rows, explicit warning */
+.ec-table tr.ec-row-old td { opacity: .62; }
+.ec-warning {
+    background: rgba(255, 152, 0, .14); color: var(--ec-text);
+    border: 1px solid rgba(255, 152, 0, .55); border-radius: 8px;
+    padding: 10px 12px; margin-bottom: 10px;
 }

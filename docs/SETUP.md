@@ -371,6 +371,18 @@ Notes:
    to the Item master or a price list. If the
    ERP total differs from the Shopify total by more than PKR 1, the import
    is rejected so tax/discount setup mistakes surface early.
+5. **Old orders before the cutover.** Set **Shopify Cutover Date** in
+   EC Settings (the day the new process starts). If it is empty, the
+   latest Historical Clearance cutover date is used instead; with no
+   date anywhere, nothing is marked. Orders created before the cutover
+   still open in Shopify are badged **Old — before cutover**, muted, and
+   counted under the **Old** tab (All / New / Old / Imported). They may
+   already be delivered and cleared under the old manual process, so
+   clean them up in Shopify — fulfil or archive them there — instead of
+   importing. Importing an old order is never silent: selecting one
+   shows a warning in the dialog and needs a second explicit click
+   (**Click again to import OLD orders**), and the server rejects old
+   orders without that confirmation.
 
 ### 7.2 Dispatch
 
@@ -462,6 +474,33 @@ parcel, record condition notes and receipt on the EC Shipment, then use
 credit before submitting. Return-parcel delivery charges remain payable
 and are cut from a later payout like other credit charges.
 
+### 7.6 Dashboard
+
+Opening **Ecommerce Management** shows a **Dashboard** shortcut first
+(also at `/desk/ec-dashboard`). It is the daily money picture, scoped to
+the EC Settings company/customer, with historical parcels excluded:
+
+- **COD still to receive** — delivered parcels not yet on a submitted
+  settlement, with count.
+- **COD collected this month** — gross on submitted settlements posted
+  this month, plus how many settlements are still draft.
+- **Delivery charges open** — unpaid credit-terms charges (fees minus
+  cutting already deducted), including the return-charges part.
+- **Pending dispatch** — imported Shopify orders with no shipment yet,
+  plus orders imported today / this week.
+- Last 8 weeks delivered vs returns bars with gross COD collected per
+  week, parcels by status, open balances (returns, historical-clearance
+  opening balances and cutover date when saved, latest booking-review
+  exceptions including missing invoices), recent shipments and recent
+  settlements, and quick actions to Orders, Products, Booking Reviews,
+  Settlements, COD Overview and Settings. KPI cards are clickable.
+- A fresh install shows zeros plus setup hints (Shopify not connected,
+  COD posting off) instead of errors.
+
+To land on it at login, set your user home page / default workspace to
+Ecommerce Management and open **Dashboard**, or bookmark
+`/desk/ec-dashboard`.
+
 ## 8. Cleaning up past parcels (historical clearance and cutover)
 
 Use this once, when past parcels were handled manually — some ERP
@@ -527,6 +566,7 @@ recreating history.
 | Link saved but SKU write failed | The ERP link works by variant ID already; only the optional Shopify SKU write failed, usually a missing `write_products` scope. Add the scope, release, re-approve on the store, then link again with **Also write SKU to Shopify** ticked. A SKU with spaces is rejected before saving — enter a proper SKU in the row or link without writing. |
 | HTTP 403 on SKU write-back or pushing items | The app lacks `write_products`, or the store has not approved it. Add the scope in the Dev Dashboard, release a new version, install/approve again on the store, then retry. |
 | Import rejected: total differs by more than PKR 1 | Check ERP tax templates, discounts and shipping item setup against the Shopify order total. |
+| Old orders keep showing in the Shopify Orders dialog | They are still open/unfulfilled in Shopify; Historical Clearance only closes ERP records. Set **Shopify Cutover Date** in EC Settings so they are badged **Old — before cutover**, then fulfil/archive them in Shopify. Importing one needs the explicit second click and is rejected server-side without it. |
 | Orders dialog is empty | Only open, unfulfilled orders are listed, newest first, capped at 50. Fulfilled/cancelled orders do not appear. Without `read_all_orders`, orders older than 60 days are invisible. |
 | Combo imports as one line, gifts missing | Create/enable an **EC Product Bundle** recipe on the Shopify combo SKU (section 6) — no ERP combo Item is needed — with exactly one main component and gifts ticked. Check the recipe SKU matches the order line SKU, or set its Shopify Variant ID. |
 | Bundle will not save: exactly one main | Tick **Free Gift** on every component except the main product, which carries the full line price. |
@@ -537,6 +577,8 @@ recreating history.
 | Historical Clearance buttons seem to do nothing | Hard-refresh (**Ctrl+Shift+R**) after updating so the new dialog script loads. **Archive cleared parcels** now asks for confirmation inside the dialog — click it once, read the message under the buttons, then click **Click again to confirm archive**. Every button shows its progress and result or error message inside the dialog; if CSV does not download, allow downloads for the site and retry. |
 | Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
+| Dashboard blank, missing, or shortcut not shown | Update the branch, then `bench --site <site> migrate` (syncs the `ec-dashboard` page and workspace), `bench build --app ecommerce_management`, `bench --site <site> clear-cache`, `bench restart`, and hard-refresh (**Ctrl+Shift+R**). Check with `verify_install` — it now also requires the Page. |
+| Dialogs white/unreadable in dark theme (summary box, table header) | The desk theme leaves some background variables light while text turns light. Current CSS forces explicit dark surfaces for every Ecommerce component and dialog shell in dark mode. Update, `bench build --app ecommerce_management`, clear cache, restart, hard-refresh. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
 
 ## 10. Safety rules

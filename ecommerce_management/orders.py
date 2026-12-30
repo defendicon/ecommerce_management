@@ -4,6 +4,7 @@ Import creates a submitted Sales Order against the configured Shopify
 customer. Amounts are always re-fetched from Shopify, never taken from the
 browser. Nothing here contacts the buyer; WhatsApp confirmation stays manual.
 """
+import re
 from decimal import Decimal
 
 import frappe
@@ -41,7 +42,43 @@ def _token(cfg):
         frappe.throw(str(error))
 
 
-def _public(order, imported):
+def cutover_date(cfg):
+    """Pre-cutover boundary for old Shopify orders, or None.
+
+    The EC Settings Shopify Cutover Date wins; when it is empty the
+    latest Historical Clearance cutover date is used, so closing the
+    past once also marks old orders. No date anywhere means no marking.
+    """
+    value = str(cfg.get("shopify_cutover_date") or "")[:10]
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return value
+    try:
+        if frappe.get_meta("EC Booking Review").has_field("cutover_date"):
+            rows = frappe.get_list(
+                "EC Booking Review",
+                filters={"cutover_date": ["is", "set"]},
+                fields=["cutover_date"], order_by="modified desc",
+                limit_page_length=1)
+            value = str(rows[0].cutover_date or "")[:10] if rows else ""
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                return value
+    except Exception:
+        pass
+    return None
+
+
+def is_old_order(order, cutover):
+    """True when the order was created before the cutover date."""
+    if not cutover:
+        return False
+    created = str(order.get("created_at") or "")[:10]
+    boundary = str(cutover)[:10]
+    return (bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", created))
+            and bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", boundary))
+            and created < boundary)
+
+
+def _public(order, imported, cutover=None):
     return dict(
         id=order["id"], name=order["name"], created_at=order["created_at"],
         financial_status=order["financial_status"],
@@ -51,6 +88,8 @@ def _public(order, imported):
         total=str(order["total"]), currency=order["currency"],
         already_imported=order["id"] in imported,
         sales_order=imported.get(order["id"]),
+        old=is_old_order(order, cutover),
+        cutover_date=cutover,
     )
 
 
@@ -70,7 +109,8 @@ def list_shopify_orders(limit=50):
                                fields=["name", "custom_ec_shopify_order_id"],
                                limit_page_length=len(orders))
         imported = {row.custom_ec_shopify_order_id: row.name for row in rows}
-    return [_public(order, imported) for order in orders]
+    cutover = cutover_date(cfg)
+    return [_public(order, imported, cutover) for order in orders]
 
 
 def _item_code(cfg, order, line):
@@ -193,7 +233,7 @@ def _order_doc(cfg, order):
 
 
 @frappe.whitelist(methods=["POST"])
-def import_shopify_orders(order_ids):
+def import_shopify_orders(order_ids, confirm_old=0):
     frappe.has_permission("Sales Order", ptype="create", throw=True)
     ids = frappe.parse_json(order_ids) if isinstance(order_ids, str) else order_ids
     if (not isinstance(ids, list) or not 1 <= len(ids) <= 20
@@ -201,7 +241,8 @@ def import_shopify_orders(order_ids):
         frappe.throw("Select 1 to 20 distinct Shopify orders.")
     cfg = _settings()
     token = _token(cfg)
-    docs = []
+    cutover = cutover_date(cfg)
+    fetched = []
     for order_id in ids:
         existing = frappe.db.get_value("Sales Order",
                                        {"custom_ec_shopify_order_id": str(order_id)}, "name")
@@ -212,7 +253,17 @@ def import_shopify_orders(order_ids):
                                 cfg.get("shopify_api_version"), order_id)
         except ValueError as error:
             frappe.throw(str(error))
-        docs.append((order, _order_doc(cfg, order)))
+        fetched.append(order)
+    old = [order for order in fetched if is_old_order(order, cutover)]
+    if old and str(confirm_old).lower() not in ("1", "true", "yes"):
+        frappe.throw(
+            "These orders were created before the cutover date "
+            f"{cutover} and are marked Old: "
+            + ", ".join(order["name"] for order in old)
+            + ". They may already be delivered/cleared from before the "
+              "new process. Confirm explicitly to import them, or "
+              "fulfil/archive them in Shopify instead.")
+    docs = [(order, _order_doc(cfg, order)) for order in fetched]
     created = []
     for order, doc in docs:
         doc.insert()

@@ -10,6 +10,12 @@
  "icon": "shopping-cart",
  "shortcuts": [
   {
+   "type": "Page",
+   "link_to": "ec-dashboard",
+   "label": "Dashboard",
+   "icon": "bar-chart-3"
+  },
+  {
    "type": "DocType",
    "link_to": "Sales Order",
    "label": "Sales Orders",
@@ -72,7 +78,7 @@
    "icon": "settings"
   }
  ],
- "content": "[{\"id\": \"ecquick0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Orders\", \"col\": 4}}, {\"id\": \"ecquick1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Products\", \"col\": 4}}, {\"id\": \"ecquick2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Product Bundles\", \"col\": 4}}, {\"id\": \"ecquick3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Shipments\", \"col\": 4}}, {\"id\": \"ecquick4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Booking Reviews\", \"col\": 4}}, {\"id\": \"ecquick5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settlements\", \"col\": 4}}, {\"id\": \"ecquick6\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"COD Overview\", \"col\": 4}}, {\"id\": \"ecquick7\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Couriers\", \"col\": 4}}, {\"id\": \"ecquick8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settings\", \"col\": 4}}]",
+ "content": "[{\"id\": \"ecquickdash\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Dashboard\", \"col\": 12}}, {\"id\": \"ecquick0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Orders\", \"col\": 4}}, {\"id\": \"ecquick1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Products\", \"col\": 4}}, {\"id\": \"ecquick2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Product Bundles\", \"col\": 4}}, {\"id\": \"ecquick3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Shipments\", \"col\": 4}}, {\"id\": \"ecquick4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Booking Reviews\", \"col\": 4}}, {\"id\": \"ecquick5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settlements\", \"col\": 4}}, {\"id\": \"ecquick6\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"COD Overview\", \"col\": 4}}, {\"id\": \"ecquick7\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Couriers\", \"col\": 4}}, {\"id\": \"ecquick8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Settings\", \"col\": 4}}]",
  "roles": [
   {
    "role": "Accounts Manager"
