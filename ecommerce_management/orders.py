@@ -90,16 +90,32 @@ def _item_code(cfg, order, line):
         return cfg.fallback_item
     frappe.throw(f"Order {order['name']}: no Item with code {sku or '(empty SKU)'} "
                  f"for {line['title']}. Run Shopify Products sync on the Item list, "
-                 "create the item, or set a fallback item in EC Settings.")
+                 "create the item, set a bundle recipe on the Shopify SKU for "
+                 "combos, or set a fallback item in EC Settings.")
+
+
+def _bundle_by(field, value):
+    if not value:
+        return None
+    name = frappe.db.get_value("EC Product Bundle",
+                               {field: value, "enabled": 1}, "name")
+    return frappe.get_doc("EC Product Bundle", name) if name else None
+
+
+def _bundle_for_line(line):
+    """Enabled recipe keyed by the Shopify combo SKU, then variant ID.
+
+    Keying by SKU means no ERP Item has to exist for the combo itself, so
+    combo items do not pile up in the Item list. The variant ID covers
+    orders whose line SKU is empty or was changed after ordering.
+    """
+    return (_bundle_by("shopify_sku", line.get("sku"))
+            or _bundle_by("shopify_variant_id", line.get("variant_id")))
 
 
 def _bundle(item_code):
-    """Enabled gift-bundle recipe for a combo item, or None."""
-    name = frappe.db.get_value("EC Product Bundle",
-                               {"parent_item": item_code, "enabled": 1}, "name")
-    if not name:
-        return None
-    return frappe.get_doc("EC Product Bundle", name)
+    """Legacy recipe keyed by an ERP combo Item, or None."""
+    return _bundle_by("parent_item", item_code)
 
 
 def _order_doc(cfg, order):
@@ -112,20 +128,29 @@ def _order_doc(cfg, order):
         if net < 0:
             frappe.throw(f"Order {order['name']}: discount exceeds the line total.")
         rate = (net / line["quantity"]).quantize(Decimal(".01"))
-        item_code = _item_code(cfg, order, line)
         title = line["title"] + (f" ({line['variant']})" if line["variant"] else "")
-        bundle = _bundle(item_code)
+        # Bundle first, by Shopify SKU/variant: a combo needs no ERP Item.
+        # Legacy recipes keyed by a combo Item still apply after the line
+        # resolves to that item.
+        bundle = _bundle_for_line(line)
+        item_code = None
+        if bundle is None:
+            item_code = _item_code(cfg, order, line)
+            bundle = _bundle(item_code)
         if bundle is None:
             computed += rate * line["quantity"]
             rows = [(item_code, Decimal(str(line["quantity"])), rate, title)]
         else:
             # Combo with free gifts: the main component carries the full
             # Shopify line amount, gifts import at 0, and stock leaves for
-            # every component on the Delivery Note. The combo item itself
-            # is not a Sales Order line.
+            # every component on the Delivery Note. The combo itself is
+            # not a Sales Order line and needs no ERP Item.
+            bundle_key = (getattr(bundle, "shopify_sku", None)
+                          or getattr(bundle, "parent_item", None)
+                          or line.get("sku") or item_code)
             rows = []
             for comp_item, comp_qty, comp_amount, is_gift in expand(
-                    item_code, bundle.components, line["quantity"],
+                    bundle_key, bundle.components, line["quantity"],
                     rate * line["quantity"]):
                 comp_rate = ((comp_amount / comp_qty).quantize(Decimal(".01"))
                              if comp_amount else Decimal(0))

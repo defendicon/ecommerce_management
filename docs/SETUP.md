@@ -171,8 +171,9 @@ Shopify variant is classified:
 | Status | Meaning | Action |
 | --- | --- | --- |
 | Mapped | SKU matches an ERP Item code, or the variant ID is linked. Name differences are flagged (price differences are expected and ignored). | Optionally update the ERP name from Shopify, or push ERP name/SKU to Shopify. |
+| Bundle mapped — no ERP item needed | An enabled **EC Product Bundle** recipe exists for this Shopify combo SKU (or variant ID); the recipe components are shown instead of an ERP Item. | Nothing to create. Tick the row and choose **Bundle recipe for selected** to view/edit the recipe. Create/update/push actions refuse bundle rows. |
 | Missing in ERP | SKU exists in Shopify, no ERP Item with that code. | Tick and **Create selected in ERP**. |
-| Empty SKU | The Shopify variant has no SKU, so orders for it cannot import by SKU. A suggested SKU (from the title) is prefilled and editable. | Confirm/edit the SKU, tick, **Create selected in ERP**. The SKU is written back to Shopify first, then the ERP Item is created with that code. |
+| Empty SKU | The Shopify variant has no SKU, so orders for it cannot import by SKU. A suggested SKU (from the title) is prefilled and editable. | Confirm/edit the SKU, tick, **Create selected in ERP**. The SKU is written back to Shopify first, then the ERP Item is created with that code. For a **combo**, instead tick the row and choose **Bundle recipe for selected**: the recipe is set on that SKU (section 6) and no combo Item is created; afterwards **Create selected in ERP** on the bundle row only writes the confirmed SKU back to Shopify and the recipe. |
 | Duplicate SKU | The same SKU is on more than one Shopify variant. | Fix the SKUs in Shopify admin, then Refresh. Sync will not guess. |
 | Conflict | Variant is linked to one Item but its SKU matches another. | Resolve manually; sync will not guess. |
 
@@ -207,17 +208,20 @@ Rules and limits:
   for reference only; ERP stock moves through Delivery Notes and returns.
 - The dialog loads up to 1,000 Shopify products (250 per page) and shows
   at most 500 variant rows; run sync in batches for larger catalogues.
-- After sync, order import maps each line by SKU → Item code, then by
-  linked Shopify variant ID, then the optional fallback item, and only
-  then stops with a clear error.
+- After sync, order import maps each line by bundle recipe on the
+  Shopify SKU → bundle recipe on the variant ID → SKU = Item code →
+  linked Shopify variant ID → optional fallback item, and only then
+  stops with a clear error.
 
 ## 6. Gift bundles (free items with a combo)
 
 Shopify combos often include free gifts — for example a facial scrub with
 a free bleach cream and hair-removal sachets, sold as one Shopify line.
-Without a recipe, ERP would deduct stock for the combo item only and
-packing staff would not see the gifts. An **EC Product Bundle** recipe
-fixes that: on order import the combo line expands into component lines.
+An **EC Product Bundle** recipe expands that line on order import. The
+recipe is set on the **Shopify combo SKU itself, inside ERPNext** — you
+do **not** create an ERP Item for the combo, so combo items never pile
+up in the Item list as offers change. Only the real main and gift items
+exist in ERP, and only their stock moves.
 
 - The single **main** component carries the **full Shopify line price**.
 - Every **gift** component imports at **price 0**, with description
@@ -228,34 +232,55 @@ fixes that: on order import the combo line expands into component lines.
 
 Set up a recipe:
 
-1. Make sure the combo item and every component exist as ERP Items
-   (product sync, section 5, creates them by SKU). Make the **combo
-   (parent) item non-stock** — untick *Maintain Stock* — because its
-   stock is never deducted; the components must be stock items. Product
-   sync creates stock items, so untick it for combos after syncing. The
-   app never changes existing items for you.
-2. Open **Product Bundles** in the Ecommerce Management workspace (or the
-   combo Item → **Ecommerce → Bundle Recipe**), create a bundle for the
-   combo item, and add components. Example for *Scrub + FREE bleach +
-   sachets*: main = Scrub × 1 (Free Gift unticked), gifts = Bleach
-   Cream × 1 and Hair Removal Sachet × 2 (Free Gift ticked).
-3. Save. Validation requires exactly one main component, quantities above
-   zero, no duplicate components, and no nested bundles (a component
-   cannot have its own bundle — list its parts directly). Untick
-   **Enabled** to stop expansion without deleting the recipe.
+1. Give the combo a SKU in Shopify. If it has none, open **Item list →
+   Shopify Products**, tick the combo row and choose **Bundle recipe
+   for selected** — the recipe form opens prefilled with a suggested
+   SKU, the Shopify variant ID and the product title. (The variant ID
+   lets orders match the recipe even before the SKU is written back;
+   afterwards, **Create selected in ERP** on the bundle row writes the
+   confirmed SKU back to Shopify and onto the recipe — it still creates
+   no combo Item.)
+2. Make sure every **component** (main + gifts) exists as a stock ERP
+   Item (product sync, section 5, creates real items by SKU). The combo
+   itself needs no Item.
+3. Open **Product Bundles** in the Ecommerce Management workspace and
+   create a recipe: **Shopify Combo SKU** = the combo's Shopify SKU,
+   optional **Bundle Title** and **Shopify Variant ID**, then add
+   components. Example for *Scrub + FREE bleach + sachets*: main = Scrub
+   × 1 (Free Gift unticked), gifts = Bleach Cream × 1 and Hair Removal
+   Sachet × 2 (Free Gift ticked).
+4. Save. Validation requires exactly one main component, quantities
+   above zero, no duplicate components, the combo SKU itself cannot be
+   a component, and no nested bundles (a component cannot be another
+   combo SKU with its own recipe — list its parts directly). One recipe
+   per Shopify SKU. Untick **Enabled** to stop expansion without
+   deleting the recipe.
+
+In the **Shopify Products** dialog a combo with a recipe shows
+**Bundle mapped — no ERP item needed** with its components, even though
+no ERP Item exists for it. Create/update/push actions refuse bundle
+rows with a clear message, so a combo Item is never created by sync.
 
 Notes:
 
-- The price rule is unchanged: the Shopify online price appears only on
-  the imported order/invoice main line and is never saved to any Item.
+- Import matching order per line: bundle recipe by Shopify SKU, then by
+  Shopify variant ID (covers empty/changed SKUs on older orders), then
+  the normal SKU → Item mapping. The price rule is unchanged: the
+  Shopify online price appears only on the imported order/invoice main
+  line and is never saved to any Item.
 - Dispatch needs no extra step: the Delivery Note and invoice carry the
   expanded lines, gift lines at zero, and the invoice total (main +
   shipping) is the COD amount.
 - Returns: gift lines return at zero value with the main item; check the
   physical parcel contents against the component lines.
-- If a combo imports as one line, check the bundle is **Enabled** and its
-  combo item matches the item the order line resolved to (SKU or linked
-  variant).
+- If a combo imports as one line, check the recipe is **Enabled** and
+  its **Shopify Combo SKU** exactly matches the SKU on the Shopify order
+  line (or set the **Shopify Variant ID** on the recipe).
+- Legacy: recipes created before SKU keying pointed at an ERP combo
+  Item (**Legacy Combo Item** field). They keep working — on save the
+  Shopify Combo SKU defaults to that item code — and the combo Item can
+  be disabled/deleted once the SKU is set on the recipe and no open
+  orders reference it. New recipes should leave the legacy field empty.
 
 
 ## 7. Daily flow
@@ -350,12 +375,12 @@ and are cut from a later payout like other credit charges.
 | HTTP 403 *"not approved to access REST endpoints with protected customer data"* | Complete step 3.6 (protected customer data: Name, Email, Phone, Address). |
 | HTTP 403 *"requires merchant approval for read_orders scope"* | The scope is missing from the released version or the store has not approved it. Add scopes, release a new version, then install/approve again on the store. |
 | Shopify rejected the app credentials (HTTP 401/403 on token exchange) | Wrong Client ID/secret, wrong store URL (use the `*.myshopify.com` host), or the app is not installed on that store. The app and store must be in the same Shopify organization for the client-credentials grant. |
-| Import stops naming a SKU / `(empty SKU)` | Run **Shopify Products** sync from the Item list (section 5): create the ERP Item, confirm a SKU for empty-SKU variants so it is written back to Shopify, or set a fallback item in EC Settings. Older orders with an empty SKU still import once the variant is linked. |
+| Import stops naming a SKU / `(empty SKU)` | Run **Shopify Products** sync from the Item list (section 5): create the ERP Item, confirm a SKU for empty-SKU variants so it is written back to Shopify, set a bundle recipe on the SKU for combos (section 6), or set a fallback item in EC Settings. Older orders with an empty SKU still import once the variant is linked or a recipe carries its variant ID. |
 | Product sync: Duplicate SKU / Conflict | The same SKU is on multiple Shopify variants, or a variant is linked to a different Item than its SKU matches. Fix SKUs/links manually; sync never guesses identity. |
 | HTTP 403 on SKU write-back or pushing items | The app lacks `write_products`, or the store has not approved it. Add the scope in the Dev Dashboard, release a new version, install/approve again on the store, then retry. |
 | Import rejected: total differs by more than PKR 1 | Check ERP tax templates, discounts and shipping item setup against the Shopify order total. |
 | Orders dialog is empty | Only open, unfulfilled orders are listed, newest first, capped at 50. Fulfilled/cancelled orders do not appear. Without `read_all_orders`, orders older than 60 days are invisible. |
-| Combo imports as one line, gifts missing | Create/enable an **EC Product Bundle** recipe for the combo item (section 6), with exactly one main component and gifts ticked. |
+| Combo imports as one line, gifts missing | Create/enable an **EC Product Bundle** recipe on the Shopify combo SKU (section 6) — no ERP combo Item is needed — with exactly one main component and gifts ticked. Check the recipe SKU matches the order line SKU, or set its Shopify Variant ID. |
 | Bundle will not save: exactly one main | Tick **Free Gift** on every component except the main product, which carries the full line price. |
 | Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |

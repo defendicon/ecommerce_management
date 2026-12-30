@@ -3,8 +3,10 @@
 A Shopify combo line (main product plus free gifts) imports as component
 lines: the single main component carries the full Shopify line amount and
 gift components are priced at zero, so the COD total still equals the
-Shopify total while stock leaves for every component. Pure module: no
-Frappe import, so the rules are unit-testable without a bench.
+Shopify total while stock leaves for every component. The recipe is keyed
+by the Shopify combo SKU (legacy recipes may key on a combo Item code), so
+no ERP Item has to exist for the combo itself. Pure module: no Frappe
+import, so the rules are unit-testable without a bench.
 """
 from decimal import Decimal, InvalidOperation
 
@@ -23,11 +25,16 @@ def _qty(value):
     return qty
 
 
-def validate_recipe(parent_item, components, nested_parents=()):
-    """Check one bundle recipe; raise ValueError with an operator message."""
+def validate_recipe(bundle_key, components, nested_keys=()):
+    """Check one bundle recipe; raise ValueError with an operator message.
+
+    ``bundle_key`` is the Shopify combo SKU (or a legacy combo Item code);
+    ``nested_keys`` are SKUs/item codes that already have their own bundle.
+    """
     rows = list(components or [])
-    if not parent_item:
-        raise ValueError("Choose the combo (parent) item for the bundle.")
+    if not bundle_key:
+        raise ValueError("Enter the Shopify combo SKU for the bundle "
+                         "(no ERP combo Item is needed).")
     if not rows:
         raise ValueError("Add at least the main component and one gift component.")
     seen, mains = set(), 0
@@ -35,13 +42,14 @@ def validate_recipe(parent_item, components, nested_parents=()):
         item = _get(row, "item")
         if not item:
             raise ValueError("Every bundle component needs an item.")
-        if item == parent_item:
-            raise ValueError("A combo item cannot be a component of its own bundle.")
+        if item == bundle_key:
+            raise ValueError("A bundle component cannot be the combo SKU "
+                             "itself; list the real main and gift items.")
         if item in seen:
             raise ValueError(f"Component {item} is listed twice; combine its quantity.")
         seen.add(item)
         _qty(_get(row, "qty"))
-        if item in set(nested_parents or ()):
+        if item in set(nested_keys or ()):
             raise ValueError(f"Component {item} has its own bundle; nested bundles "
                              "are not supported. List its components directly.")
         if not _get(row, "is_gift"):
@@ -53,13 +61,13 @@ def validate_recipe(parent_item, components, nested_parents=()):
     return rows
 
 
-def expand(parent_item, components, ordered_qty, line_amount):
+def expand(bundle_key, components, ordered_qty, line_amount):
     """Return [(item, qty, amount, is_gift)] for one ordered combo line.
 
     The main component amount equals the Shopify line amount exactly;
     gift amounts are zero. Quantities are recipe qty x ordered qty.
     """
-    rows = validate_recipe(parent_item, components)
+    rows = validate_recipe(bundle_key, components)
     ordered = _qty(ordered_qty)
     amount = Decimal(str(line_amount))
     result = []

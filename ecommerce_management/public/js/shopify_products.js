@@ -2,6 +2,7 @@
     const esc = value => frappe.utils.escape_html(String(value ?? ""));
     const BADGES = {
         mapped: ["green", __("Mapped")],
+        bundle_mapped: ["blue", __("Bundle mapped — no ERP item needed")],
         missing_in_erp: ["orange", __("Missing in ERP")],
         empty_sku: ["red", __("Empty SKU")],
         duplicate_sku: ["red", __("Duplicate SKU")],
@@ -46,11 +47,12 @@
             erpOnly = message.erp_only || [];
             const body = rows.map((row, i) => {
                 const [color, label] = BADGES[row.status] || ["grey", row.status];
-                const selectable = ["missing_in_erp", "empty_sku", "mapped"].includes(row.status);
+                const selectable = ["missing_in_erp", "empty_sku", "mapped", "bundle_mapped"].includes(row.status);
                 const check = selectable
                     ? "<input type='checkbox' class='ec-shopify-variant' value='" + i + "'>"
                     : "";
-                const sku = row.status === "empty_sku"
+                const sku = row.status === "empty_sku" ||
+                        (row.status === "bundle_mapped" && !row.sku)
                     ? "<input type='text' class='form-control input-xs ec-sku-input' data-row='" + i +
                       "' value='" + esc(row.suggested_sku) + "' style='min-width:150px'>"
                     : esc(row.sku);
@@ -62,8 +64,10 @@
                     (row.variant && row.variant.toLowerCase() !== "default title"
                         ? "<div class='text-muted'>" + esc(row.variant) + "</div>" : "") +
                     "</td><td>" + sku + "</td><td>" + esc(row.price) + "</td><td>" +
-                    esc(row.item_code || "—") +
-                    (row.item_name ? "<div class='text-muted'>" + esc(row.item_name) + "</div>" : "") +
+                    (row.status === "bundle_mapped"
+                        ? esc(row.bundle_summary || __("Bundle recipe"))
+                        : esc(row.item_code || "—") +
+                          (row.item_name ? "<div class='text-muted'>" + esc(row.item_name) + "</div>" : "")) +
                     "</td><td><span class='indicator-pill " + color + "'>" + label + "</span>" +
                     diff + note + "</td></tr>";
             }).join("");
@@ -76,6 +80,8 @@
                     "online and retail prices differ. The Shopify price shown is information " +
                     "only; it appears on imported order lines, never in the Item master. " +
                     "Preview first; only selected rows change, and nothing is deleted. " +
+                    "Combos with free gifts use a bundle recipe keyed by the Shopify " +
+                    "SKU — no ERP combo item is created for them. " +
                     "Writing to Shopify needs the write_products scope.") + "</p>" +
                 "<div style='display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px'>" +
                 "<button type='button' class='btn btn-default btn-xs ec-refresh'>" + __("Refresh") + "</button>" +
@@ -85,6 +91,8 @@
                 __("Update ERP name from Shopify") + "</button>" +
                 "<button type='button' class='btn btn-default btn-xs ec-push-mapped'>" +
                 __("Push ERP name/SKU to Shopify") + "</button>" +
+                "<button type='button' class='btn btn-default btn-xs ec-bundle'>" +
+                __("Bundle recipe for selected") + "</button>" +
                 "<span class='ec-count text-muted'></span></div>" +
                 (rows.length
                     ? "<div class='table-responsive' style='max-height:42vh;overflow:auto'>" +
@@ -114,17 +122,22 @@
             count();
             box.find(".ec-refresh").on("click", load);
             box.find(".ec-create").on("click", () => {
-                const selected = selectedRows().filter(
-                    row => ["missing_in_erp", "empty_sku"].includes(row.status));
+                // Bundle-mapped rows with an empty SKU are included so the
+                // confirmed SKU is written back to Shopify and the recipe;
+                // they still never create a combo item.
+                const selected = selectedRows().filter(row =>
+                    ["missing_in_erp", "empty_sku"].includes(row.status) ||
+                    (row.status === "bundle_mapped" && !row.sku));
                 confirmRun(__("Create {0} ERP Items from Shopify?", [selected.length]),
                     selected.length,
                     __("Empty-SKU rows use the SKU in the box and write it back to Shopify " +
                        "(write_products scope required). Existing items are linked, never " +
-                       "overwritten. Shopify prices are not saved to the Item master."),
+                       "overwritten, and bundle-mapped combos never create an item. " +
+                       "Shopify prices are not saved to the Item master."),
                     () => run("ecommerce_management.products.create_items_from_shopify", {
                         selection: JSON.stringify(selected.map(row => ({
                             variant_id: row.variant_id,
-                            sku: row.status === "empty_sku"
+                            sku: !row.sku
                                 ? box.find(".ec-sku-input[data-row='" + rows.indexOf(row) + "']").val()
                                 : row.sku
                         })))
@@ -150,6 +163,29 @@
                     () => run("ecommerce_management.products.push_items_to_shopify", {
                         item_codes: JSON.stringify(selected.map(row => row.item_code))
                     }, __("Push to Shopify")));
+            });
+            box.find(".ec-bundle").on("click", () => {
+                const selected = selectedRows();
+                if (selected.length !== 1) {
+                    return frappe.msgprint(
+                        __("Select exactly one Shopify row for its bundle recipe."));
+                }
+                const row = selected[0];
+                dialog.hide();
+                if (row.status === "bundle_mapped" && row.bundle_name) {
+                    frappe.set_route("Form", "EC Product Bundle", row.bundle_name);
+                    return;
+                }
+                const sku = row.sku || (row.status === "empty_sku"
+                    ? box.find(".ec-sku-input[data-row='" + rows.indexOf(row) + "']").val()
+                    : "");
+                frappe.new_doc("EC Product Bundle", {
+                    shopify_sku: sku || "",
+                    shopify_variant_id: row.variant_id,
+                    bundle_title: row.title + (row.variant &&
+                        row.variant.toLowerCase() !== "default title"
+                        ? " (" + row.variant + ")" : "")
+                });
             });
             box.find(".ec-push-erp").on("click", () => {
                 const selected = selectedErp();

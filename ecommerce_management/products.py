@@ -12,6 +12,11 @@ inventory quantities are not synced yet.
 Writing to Shopify (SKU write-back for empty-SKU variants, pushing ERP
 items) needs the ``write_products`` scope on the Shopify app; listing and
 creating ERP items work with ``read_products`` alone.
+
+Combo products with free gifts are handled by EC Product Bundle recipes
+keyed by the Shopify combo SKU: such variants classify as bundle-mapped
+and no ERP Item is created for the combo, so combo items do not pile up
+in the Item list.
 """
 from collections import Counter
 
@@ -37,13 +42,36 @@ def _display_name(product, variant):
     return title
 
 
-def classify(products, items):
+def _bundle_summary(bundle):
+    parts = []
+    for comp in _get(bundle, "components") or []:
+        qty = _get(comp, "qty")
+        qty = int(qty) if qty and float(qty).is_integer() else qty
+        label = f"{_get(comp, 'item')} x{qty}"
+        if _get(comp, "is_gift"):
+            label += " (gift)"
+        parts.append(label)
+    return " + ".join(parts)
+
+
+def classify(products, items, bundles=()):
     """Classify Shopify variants against ERP items. Pure; no Frappe calls.
 
     ``items`` are dicts/objects with name, item_name and the
     custom_ec_shopify_product_id / custom_ec_shopify_variant_id link fields.
+    ``bundles`` are enabled EC Product Bundle recipes (shopify_sku,
+    shopify_variant_id, legacy parent_item, components); a variant with a
+    recipe classifies as bundle-mapped and needs no ERP combo Item.
     Returns (rows, mapped_item_codes).
     """
+    bundle_by_sku, bundle_by_variant = {}, {}
+    for bundle in bundles or ():
+        for key in (_get(bundle, "shopify_sku"), _get(bundle, "parent_item")):
+            if key:
+                bundle_by_sku.setdefault(key, bundle)
+        variant_id = _get(bundle, "shopify_variant_id")
+        if variant_id:
+            bundle_by_variant.setdefault(str(variant_id), bundle)
     by_code = {_get(item, "name"): item for item in items}
     by_variant = {}
     for item in items:
@@ -65,9 +93,36 @@ def classify(products, items):
                 product_status=product["status"], sku=sku, suggested_sku="",
                 price=str(variant["price"]), inventory=variant["inventory_quantity"],
                 barcode=variant["barcode"], item_code="", item_name="",
-                diff=[], status="", note="",
+                diff=[], status="", note="", bundle_name="",
+                bundle_summary="",
             )
-            if sku and sku_counts[sku] > 1:
+            # A recipe keyed by variant ID identifies this exact variant
+            # even when its SKU is empty, changed or duplicated.
+            bundle = bundle_by_variant.get(variant["id"])
+            if bundle is None and not (sku and sku_counts[sku] > 1):
+                bundle = bundle_by_sku.get(sku) if sku else None
+            if bundle is not None:
+                summary = _bundle_summary(bundle)
+                if not sku:
+                    suggestion = suggested_sku(product["title"],
+                                               variant["title"], taken)
+                    taken.add(suggestion)
+                    row["suggested_sku"] = suggestion
+                row.update(status="bundle_mapped",
+                           bundle_name=_get(bundle, "name") or "",
+                           bundle_summary=summary,
+                           note="Bundle mapped - no ERP item needed. "
+                                "On import this expands to: "
+                                + (summary or "its recipe components")
+                                + ". Main item at full Shopify price, "
+                                  "gifts at 0.")
+                # A legacy combo Item may still exist; keep it out of the
+                # ERP-only push list.
+                if by_sku is not None:
+                    row.update(item_code=sku,
+                               item_name=_get(by_sku, "item_name") or "")
+                    mapped.add(sku)
+            elif sku and sku_counts[sku] > 1:
                 row.update(status="duplicate_sku",
                            note="This SKU is used by more than one Shopify variant. "
                                 "Fix the SKUs in Shopify before syncing.")
@@ -94,9 +149,48 @@ def classify(products, items):
                 taken.add(suggestion)
                 row.update(status="empty_sku", suggested_sku=suggestion,
                            note="No SKU in Shopify. Confirm a SKU; it is written "
-                                "back to Shopify and used as the ERP Item code.")
+                                "back to Shopify and used as the ERP Item code. "
+                                "For a combo, write the SKU back and set a "
+                                "bundle recipe on it instead of creating a "
+                                "combo item.")
             rows.append(row)
     return rows, mapped
+
+
+def _bundles():
+    """Enabled bundle recipes with component summaries, for classify()."""
+    recipes = frappe.get_list(
+        "EC Product Bundle", filters={"enabled": 1},
+        fields=["name", "shopify_sku", "shopify_variant_id", "parent_item",
+                "bundle_title"],
+        limit_page_length=1000)
+    if not recipes:
+        return []
+    components = frappe.get_list(
+        "EC Bundle Component",
+        filters={"parent": ["in", [_get(r, "name") for r in recipes]]},
+        fields=["parent", "item", "qty", "is_gift"],
+        limit_page_length=5000)
+    by_parent = {}
+    for comp in components:
+        by_parent.setdefault(_get(comp, "parent"), []).append(comp)
+    return [dict(name=_get(r, "name"), shopify_sku=_get(r, "shopify_sku"),
+                 shopify_variant_id=_get(r, "shopify_variant_id"),
+                 parent_item=_get(r, "parent_item"),
+                 components=by_parent.get(_get(r, "name"), []))
+            for r in recipes]
+
+
+def _bundle_for(sku=None, variant_id=None):
+    """Enabled recipe name for a SKU / variant / legacy combo item."""
+    for field, value in (("shopify_variant_id", variant_id),
+                         ("shopify_sku", sku), ("parent_item", sku)):
+        if value:
+            name = frappe.db.get_value(
+                "EC Product Bundle", {field: value, "enabled": 1}, "name")
+            if name:
+                return name
+    return None
 
 
 def _erp_items():
@@ -122,7 +216,7 @@ def list_product_sync():
     cfg = _settings()
     products = _fetch(cfg)
     items = _erp_items()
-    rows, mapped = classify(products, items)
+    rows, mapped = classify(products, items, _bundles())
     excluded = {cfg.get("shipping_item"), cfg.get("fallback_item")}
     erp_only = [dict(item_code=_get(item, "name"), item_name=_get(item, "item_name") or "")
                 for item in items
@@ -189,6 +283,28 @@ def create_items_from_shopify(selection):
             if not sku:
                 frappe.throw("Confirm a SKU for this variant first.")
             result["sku"] = sku
+            bundle = _bundle_for(sku=sku, variant_id=variant_id)
+            if bundle:
+                if variant["sku"]:
+                    frappe.throw(
+                        f"Bundle mapped ({bundle}): this combo expands from "
+                        "its recipe on order import, so no ERP combo Item "
+                        "is created. Edit the recipe in Product Bundles.")
+                # Empty-SKU combo with a recipe (by variant, or pre-created
+                # on the confirmed SKU): write the SKU back to Shopify and
+                # onto the recipe, but still create no combo Item.
+                try:
+                    update_variant(cfg.shopify_store_url, token,
+                                   cfg.get("shopify_api_version"), variant_id,
+                                   sku=sku)
+                except ValueError as error:
+                    frappe.throw(f"Could not write SKU back to Shopify: {error} "
+                                 "Add the write_products scope, release a new app "
+                                 "version and re-approve it on the store.")
+                frappe.db.set_value("EC Product Bundle", bundle,
+                                    "shopify_sku", sku)
+                result.update(status="bundle_sku_written")
+                continue
             linked = frappe.db.get_value(
                 "Item", {"custom_ec_shopify_variant_id": variant_id}, "name")
             if linked and linked != sku:
@@ -236,6 +352,11 @@ def update_items_from_shopify(variant_ids):
             if variant_id not in index:
                 frappe.throw("Variant no longer exists in Shopify. Refresh the list.")
             product, variant = index[variant_id]
+            bundle = _bundle_for(sku=variant["sku"], variant_id=variant_id)
+            if bundle:
+                frappe.throw(
+                    f"Bundle mapped ({bundle}): combos have no ERP Item to "
+                    "update; edit the recipe in Product Bundles instead.")
             code = frappe.db.get_value(
                 "Item", {"custom_ec_shopify_variant_id": variant_id}, "name")
             if not code and variant["sku"] and frappe.db.exists("Item", variant["sku"]):
@@ -283,6 +404,12 @@ def push_items_to_shopify(item_codes):
         result = dict(item_code=code, status="", error="")
         results.append(result)
         try:
+            bundle = _bundle_for(sku=code)
+            if bundle:
+                frappe.throw(
+                    f"Bundle mapped ({bundle}): this code is a Shopify combo "
+                    "SKU with a recipe, not a product to push. Edit the "
+                    "recipe in Product Bundles instead.")
             doc = frappe.get_doc("Item", code)
             doc.check_permission("write")
             variant_id = str(doc.get("custom_ec_shopify_variant_id") or "")

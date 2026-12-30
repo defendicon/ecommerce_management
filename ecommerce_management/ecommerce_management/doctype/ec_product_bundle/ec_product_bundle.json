@@ -3,19 +3,34 @@
   "name": "EC Product Bundle",
   "module": "Ecommerce Management",
   "engine": "InnoDB",
-  "autoname": "field:parent_item",
-  "title_field": "parent_item",
+  "autoname": "field:shopify_sku",
+  "title_field": "bundle_title",
+  "search_fields": "shopify_sku,bundle_title,parent_item",
   "track_changes": 1,
   "fields": [
     {
-      "fieldname": "parent_item",
-      "label": "Combo Item",
-      "fieldtype": "Link",
-      "options": "Item",
-      "reqd": 1,
+      "fieldname": "shopify_sku",
+      "label": "Shopify Combo SKU",
+      "fieldtype": "Data",
       "unique": 1,
       "in_list_view": 1,
-      "description": "The Shopify combo product's ERP Item (SKU). On order import this line expands into the components below instead of deducting this item's stock, so make the combo item non-stock and the components stock items."
+      "in_standard_filter": 1,
+      "description": "The Shopify combo variant's SKU. The recipe is keyed by this SKU, so no ERP Item has to be created for the combo itself; stock deducts only from the component items below."
+    },
+    {
+      "fieldname": "bundle_title",
+      "label": "Bundle Title",
+      "fieldtype": "Data",
+      "in_list_view": 1,
+      "description": "Display name, usually the Shopify product title. Optional."
+    },
+    {
+      "fieldname": "shopify_variant_id",
+      "label": "Shopify Variant ID",
+      "fieldtype": "Data",
+      "search_index": 1,
+      "in_standard_filter": 1,
+      "description": "Optional. Lets orders match this recipe even when the Shopify line SKU is empty or was changed after the order was placed."
     },
     {
       "fieldname": "enabled",
@@ -30,13 +45,50 @@
       "fieldtype": "Table",
       "options": "EC Bundle Component",
       "reqd": 1,
-      "description": "Exactly one main (non-gift) component carries the full Shopify line price; tick every free gift so it imports at price 0."
+      "description": "Real ERP stock items only. Exactly one main (non-gift) component carries the full Shopify line price; tick every free gift so it imports at price 0."
+    },
+    {
+      "fieldname": "legacy_section",
+      "label": "Legacy",
+      "fieldtype": "Section Break",
+      "collapsible": 1
+    },
+    {
+      "fieldname": "parent_item",
+      "label": "Legacy Combo Item",
+      "fieldtype": "Link",
+      "options": "Item",
+      "unique": 1,
+      "description": "Legacy only: earlier recipes pointed at an ERP combo Item. Leave empty for new recipes - key them by Shopify Combo SKU instead so combo items do not pile up in the Item list. If set and the Shopify Combo SKU is empty, the SKU defaults to this item code on save."
     }
   ],
-  "field_order": ["parent_item", "enabled", "components"],
+  "field_order": [
+    "shopify_sku",
+    "bundle_title",
+    "shopify_variant_id",
+    "enabled",
+    "components",
+    "legacy_section",
+    "parent_item"
+  ],
   "permissions": [
-    {"role": "Accounts User", "read": 1},
-    {"role": "Accounts Manager", "read": 1, "write": 1, "create": 1, "delete": 1},
-    {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1}
+    {
+      "role": "Accounts User",
+      "read": 1
+    },
+    {
+      "role": "Accounts Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1,
+      "delete": 1
+    },
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1,
+      "delete": 1
+    }
   ]
 }

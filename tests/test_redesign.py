@@ -283,8 +283,10 @@ class ShopifyImport(unittest.TestCase):
 
 
 
-    def bundle_doc(self):
-        return NS(components=[NS(item="SCRUB", qty=1, is_gift=0),
+    def bundle_doc(self, **values):
+        return NS(shopify_sku=values.get("shopify_sku", "COMBO"),
+                  parent_item=values.get("parent_item"),
+                  components=[NS(item="SCRUB", qty=1, is_gift=0),
                               NS(item="BLEACH", qty=1, is_gift=1),
                               NS(item="SACHET", qty=2, is_gift=1)])
 
@@ -295,10 +297,13 @@ class ShopifyImport(unittest.TestCase):
                                     title="Combo Offer")
         raw["total_price"] = "2248.00"  # 2 x 999 + 250 shipping
         self.api.fetch_order = lambda *a, **kw: normalize_order(raw)
-        self.db.db.exists.side_effect = lambda dt, name: name == "COMBO"
+        # No ERP Item exists for the combo SKU: the recipe is keyed by the
+        # Shopify SKU itself, so combo items never pile up in the Item list.
+        self.db.db.exists.side_effect = lambda dt, name: False
         self.db.db.get_value.side_effect = (
             lambda dt, filters, field=None, **kw:
-            "COMBO" if dt == "EC Product Bundle" else None)
+            "COMBO" if dt == "EC Product Bundle"
+            and filters.get("shopify_sku") == "COMBO" else None)
         self.db.get_doc.return_value = self.bundle_doc()
         self.api.import_shopify_orders(["111"])
         self.assertEqual([(r.item_code, r.qty, r.rate) for r in self.doc.items],
@@ -310,6 +315,38 @@ class ShopifyImport(unittest.TestCase):
         self.assertEqual(self.doc.items[1].delivery_date,
                          self.doc.items[0].delivery_date)
         self.assertEqual(self.doc.items[1].warehouse, "Main")
+
+    def test_import_expands_bundle_by_variant_id_empty_sku(self):
+        import copy
+        raw = copy.deepcopy(RAW_ORDER)
+        raw["line_items"][0].update(sku="", quantity=1, price="999.00",
+                                    title="Combo Offer")
+        raw["total_price"] = "1249.00"  # 999 + 250 shipping
+        self.api.fetch_order = lambda *a, **kw: normalize_order(raw)
+        self.db.db.exists.side_effect = lambda dt, name: False
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "COMBO" if dt == "EC Product Bundle"
+            and filters.get("shopify_variant_id") == "555" else None)
+        self.db.get_doc.return_value = self.bundle_doc()
+        self.api.import_shopify_orders(["111"])
+        self.assertEqual([(r.item_code, r.qty, r.rate) for r in self.doc.items],
+                         [("SCRUB", 1, 999.0), ("BLEACH", 1, 0.0),
+                          ("SACHET", 2, 0.0), ("SHIP", 1, 250.0)])
+
+    def test_import_expands_legacy_parent_item_bundle(self):
+        # Recipes created before SKU keying point at a combo Item; they
+        # still expand after the line resolves to that item.
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "ITEM-1" if dt == "EC Product Bundle"
+            and filters.get("parent_item") == "ITEM-1" else None)
+        self.db.get_doc.return_value = self.bundle_doc(
+            shopify_sku=None, parent_item="ITEM-1")
+        self.api.import_shopify_orders(["111"])
+        self.assertEqual([(r.item_code, r.rate) for r in self.doc.items],
+                         [("SCRUB", 1199.0), ("BLEACH", 0.0),
+                          ("SACHET", 0.0), ("SHIP", 250.0)])
 
     def test_disabled_bundle_ignored(self):
         # _bundle only returns enabled recipes; a disabled bundle means the
@@ -334,10 +371,12 @@ class GiftBundles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one main"):
             validate_recipe("COMBO", [NS(item="A", qty=1, is_gift=0),
                                       NS(item="B", qty=1, is_gift=0)])
-        with self.assertRaisesRegex(ValueError, "own bundle"):
+        with self.assertRaisesRegex(ValueError, "combo SKU itself"):
             validate_recipe("COMBO", [NS(item="COMBO", qty=1, is_gift=0)])
+        with self.assertRaisesRegex(ValueError, "Shopify combo SKU"):
+            validate_recipe(None, self.recipe())
         with self.assertRaisesRegex(ValueError, "nested"):
-            validate_recipe("COMBO", self.recipe(), nested_parents=["BLEACH"])
+            validate_recipe("COMBO", self.recipe(), nested_keys=["BLEACH"])
         with self.assertRaisesRegex(ValueError, "above zero"):
             validate_recipe("COMBO", [NS(item="A", qty=0, is_gift=0)])
         with self.assertRaisesRegex(ValueError, "twice"):
@@ -687,7 +726,8 @@ class ProductSyncApi(unittest.TestCase):
         self.products = [normalize_product(RAW_PRODUCT)]
         self.api.fetch_products = lambda *a, **kw: self.products
         self.items = [product_row()]
-        self.db.get_list.return_value = self.items
+        self.db.get_list.side_effect = (
+            lambda doctype, **kw: self.items if doctype == "Item" else [])
         self.db.db.exists.side_effect = lambda dt, name: name in ("ITEM-1", "Products")
         self.db.db.get_value.return_value = None
         self.created = []
@@ -717,6 +757,56 @@ class ProductSyncApi(unittest.TestCase):
             RAW_PRODUCT, variants=[dict(RAW_PRODUCT["variants"][0], sku="NEW-1")]))]
         rows, _ = self.api.classify(missing, [])
         self.assertEqual(rows[0]["status"], "missing_in_erp")
+
+    def bundle_row(self, **values):
+        base = dict(name="COMBO-1", shopify_sku="COMBO-1",
+                    shopify_variant_id=None, parent_item=None,
+                    components=[NS(item="SCRUB", qty=1, is_gift=0),
+                                NS(item="BLEACH", qty=1, is_gift=1)])
+        base.update(values)
+        return NS(**base)
+
+    def test_classify_bundle_mapped_without_combo_item(self):
+        products = [normalize_product(dict(RAW_PRODUCT, variants=[
+            dict(RAW_PRODUCT["variants"][0], sku="COMBO-1"),
+            dict(RAW_PRODUCT["variants"][1], sku="")]))]
+        rows, mapped = self.api.classify(
+            products, [], [self.bundle_row(),
+                           self.bundle_row(name="COMBO-2", shopify_sku=None,
+                                           shopify_variant_id="556")])
+        self.assertEqual([row["status"] for row in rows],
+                         ["bundle_mapped", "bundle_mapped"])
+        self.assertIn("SCRUB x1 + BLEACH x1 (gift)", rows[0]["bundle_summary"])
+        self.assertIn("no ERP item needed", rows[0]["note"])
+        self.assertEqual(rows[0]["item_code"], "")
+        self.assertEqual(mapped, set())
+        # Empty-SKU bundle row still gets an editable suggested SKU so it
+        # can be written back to Shopify and onto the recipe.
+        self.assertTrue(rows[1]["suggested_sku"])
+
+    def test_create_refuses_bundle_mapped_combo(self):
+        self.products = [normalize_product(dict(RAW_PRODUCT, variants=[
+            dict(RAW_PRODUCT["variants"][0], sku="COMBO-1")]))]
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "COMBO-1" if dt == "EC Product Bundle" else None)
+        results = self.api.create_items_from_shopify([{"variant_id": "555"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("no ERP combo Item is created", results[0]["error"])
+        self.assertEqual(self.created, [])
+
+    def test_create_empty_sku_bundle_writes_sku_back_only(self):
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "COMBO-2" if dt == "EC Product Bundle"
+            and filters.get("shopify_variant_id") == "556" else None)
+        results = self.api.create_items_from_shopify(
+            [{"variant_id": "556", "sku": "COMBO-2"}])
+        self.assertEqual(results[0]["status"], "bundle_sku_written")
+        self.assertEqual(self.created, [])  # still no combo Item
+        self.assertEqual(self.written[0][1]["sku"], "COMBO-2")
+        self.db.db.set_value.assert_called_once_with(
+            "EC Product Bundle", "COMBO-2", "shopify_sku", "COMBO-2")
 
     def test_list_includes_erp_only(self):
         self.items.append(product_row(name="ERP-ONLY", item_name="Only Here"))
@@ -808,7 +898,9 @@ class ProductSyncApi(unittest.TestCase):
     def test_update_items_from_shopify(self):
         doc = self._item_doc(item_name="Old", standard_rate=1)
         self.db.get_doc.return_value = doc
-        self.db.db.get_value.return_value = "ITEM-1"
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "ITEM-1" if dt == "Item" else None)
         results = self.api.update_items_from_shopify(["555"])
         self.assertEqual(results[0]["status"], "updated")
         self.assertEqual(doc.item_name, "Glow Combo (Red)")

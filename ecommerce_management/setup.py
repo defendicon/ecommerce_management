@@ -122,6 +122,15 @@ def verify_install():
             raise RuntimeError("Reload EC Courier")
         if not frappe.get_meta("EC Settlement").has_field(field):
             raise RuntimeError("Reload EC Settlement")
+    bundle_meta = frappe.get_meta("EC Product Bundle")
+    for field in ("shopify_sku", "shopify_variant_id", "bundle_title",
+                  "parent_item", "components"):
+        if not bundle_meta.has_field(field):
+            raise RuntimeError("Reload EC Product Bundle: missing " + field
+                               + "; run bench migrate")
+    if bundle_meta.get_field("parent_item").reqd:
+        raise RuntimeError("EC Product Bundle parent_item must be optional "
+                           "(recipes are keyed by Shopify SKU); run bench migrate")
     if not frappe.get_meta("EC Booking Review").has_field("parcel_review"):
         raise RuntimeError("Reload EC Booking Review")
     cfg = frappe.get_single("EC Settings")
