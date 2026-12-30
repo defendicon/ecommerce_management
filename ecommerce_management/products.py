@@ -17,7 +17,14 @@ Combo products with free gifts are handled by EC Product Bundle recipes
 keyed by the Shopify combo SKU: such variants classify as bundle-mapped
 and no ERP Item is created for the combo, so combo items do not pile up
 in the Item list.
+
+Items that already exist on both sides can instead be linked manually:
+the Shopify variant ID is stored on the existing ERP Item, so order
+import finds it even when the ERP Item code differs from the Shopify
+SKU or the SKU is empty. Linking creates and deletes nothing and never
+touches name, price or stock; writing a SKU back to Shopify is optional.
 """
+import re
 from collections import Counter
 
 import frappe
@@ -28,6 +35,10 @@ from .shopify import (create_product, fetch_products, suggested_sku,
 
 MAX_ROWS = 500
 MAX_SELECTION = 100
+MAX_PICKER_ITEMS = 1000
+# SKUs written to Shopify: no spaces, so a descriptive ERP Item code
+# cannot be pushed as-is; the user enters a proper SKU or links only.
+SKU_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 def _get(row, key):
@@ -135,7 +146,12 @@ def classify(products, items, bundles=()):
                 item = linked if linked is not None else by_sku
                 name = _display_name(product, variant)
                 row.update(status="mapped", item_code=_get(item, "name"),
-                           item_name=_get(item, "item_name") or "")
+                           item_name=_get(item, "item_name") or "",
+                           note=(f"Linked to ERP Item {_get(item, 'name')} by "
+                                 "Shopify variant ID; order import uses this "
+                                 "item even if the SKU differs or is empty."
+                                 if linked is not None else
+                                 "Shopify SKU matches the ERP Item code."))
                 # Name diff only: online and retail prices differ on
                 # purpose, so a price difference is not a sync diff.
                 if (_get(item, "item_name") or "") != name:
@@ -143,16 +159,21 @@ def classify(products, items, bundles=()):
                 mapped.add(_get(item, "name"))
             elif sku:
                 row.update(status="missing_in_erp",
-                           note="No ERP Item with this code yet.")
+                           note="No ERP Item with this code yet. Create it, or "
+                                "pick an existing ERP Item in this row and "
+                                "link it if the product already exists in ERP "
+                                "under a different code.")
             else:
                 suggestion = suggested_sku(product["title"], variant["title"], taken)
                 taken.add(suggestion)
                 row.update(status="empty_sku", suggested_sku=suggestion,
                            note="No SKU in Shopify. Confirm a SKU; it is written "
                                 "back to Shopify and used as the ERP Item code. "
-                                "For a combo, write the SKU back and set a "
-                                "bundle recipe on it instead of creating a "
-                                "combo item.")
+                                "If the item already exists in ERP, pick it in "
+                                "this row and link it instead - nothing is "
+                                "created. For a combo, write the SKU back and "
+                                "set a bundle recipe on it instead of creating "
+                                "a combo item.")
             rows.append(row)
     return rows, mapped
 
@@ -226,8 +247,19 @@ def list_product_sync():
                 if _get(item, "name") not in mapped
                 and _get(item, "is_stock_item") and not _get(item, "disabled")
                 and _get(item, "name") not in excluded]
+    # Picker for manual linking: every active stock item, including ones
+    # already linked elsewhere (the link endpoint explains conflicts),
+    # code + name only, capped. Shipping/fallback items are not products.
+    picker = [dict(item_code=_get(item, "name"),
+                   item_name=_get(item, "item_name") or "")
+              for item in items
+              if _get(item, "is_stock_item") and not _get(item, "disabled")
+              and _get(item, "name") not in excluded]
     return dict(rows=rows[:MAX_ROWS], total_rows=len(rows),
-                erp_only=erp_only[:MAX_ROWS], total_erp_only=len(erp_only))
+                erp_only=erp_only[:MAX_ROWS], total_erp_only=len(erp_only),
+                erp_items=picker[:MAX_PICKER_ITEMS],
+                total_erp_items=len(picker),
+                erp_items_capped=len(picker) > MAX_PICKER_ITEMS)
 
 
 def _selection(value, label):
@@ -451,5 +483,202 @@ def push_items_to_shopify(item_codes):
             doc.save()
             result["status"] = "created_draft"
         except Exception as error:
+            result.update(status="error", error=str(error)[:300])
+    return results
+
+
+def _truthy(value):
+    return value is True or value == 1 or str(value).lower() in ("1", "true", "yes")
+
+
+@frappe.whitelist(methods=["POST"])
+def link_items_to_shopify(selection):
+    """Link existing ERP Items to existing Shopify variants; create nothing.
+
+    Each selected row is {variant_id, item_code, sku?, write_sku?}. The
+    Shopify product/variant IDs are stored on the Item, so order import
+    finds it by variant ID even when the Item code differs from the
+    Shopify SKU or the SKU is empty. Name, price and stock are untouched.
+
+    With write_sku, the chosen SKU (row sku, else the Item code) is also
+    written to the Shopify variant. The ERP link is saved first, so a
+    Shopify write failure (for example a missing write_products scope)
+    is reported per row without losing the link; importing already works
+    through the variant ID. An invalid SKU (spaces etc.) is rejected
+    before anything is saved, with a message to enter a SKU in the row
+    or link without writing.
+    """
+    frappe.has_permission("Item", ptype="write", throw=True)
+    selected = _selection(selection, "Shopify variants")
+    cfg = _settings()
+    index = _variant_index(_fetch(cfg))
+    sku_owners = {}
+    for product, variant in index.values():
+        if variant["sku"]:
+            sku_owners.setdefault(variant["sku"], []).append(variant["id"])
+    token = None
+    results, seen_variants, seen_items = [], set(), set()
+    for entry in selected:
+        entry = entry if isinstance(entry, dict) else {}
+        variant_id = str(entry.get("variant_id") or "")
+        item_code = str(entry.get("item_code") or "").strip()
+        result = dict(variant_id=variant_id, item_code=item_code, sku="",
+                      status="", error="", sku_written=False)
+        results.append(result)
+        try:
+            if not variant_id or variant_id in seen_variants:
+                frappe.throw("Select distinct Shopify variants.")
+            seen_variants.add(variant_id)
+            if not item_code:
+                frappe.throw("Pick an existing ERP Item for this row first.")
+            if item_code in seen_items:
+                frappe.throw(f"Item {item_code} is selected for more than one "
+                             "variant; one ERP Item links to one variant.")
+            seen_items.add(item_code)
+            if variant_id not in index:
+                frappe.throw("Variant no longer exists in Shopify. Refresh the list.")
+            product, variant = index[variant_id]
+            bundle = _bundle_for(sku=variant["sku"], variant_id=variant_id)
+            if bundle:
+                frappe.throw(
+                    f"Bundle mapped ({bundle}): this combo expands from its "
+                    "recipe on order import, so there is no ERP Item to "
+                    "link. Edit the recipe in Product Bundles.")
+            if not frappe.db.exists("Item", item_code):
+                frappe.throw(f"ERP Item {item_code} does not exist. Pick an "
+                             "existing item from the list in this row.")
+            doc = frappe.get_doc("Item", item_code)
+            doc.check_permission("write")
+            if doc.get("disabled"):
+                frappe.throw(f"ERP Item {item_code} is disabled; enable it "
+                             "before linking.")
+            owner = frappe.db.get_value(
+                "Item", {"custom_ec_shopify_variant_id": variant_id}, "name")
+            if owner and owner != item_code:
+                frappe.throw(
+                    f"This Shopify variant is already linked to Item {owner}. "
+                    "Unlink that row first if the link should move; links "
+                    "are never stolen silently.")
+            current = str(doc.get("custom_ec_shopify_variant_id") or "")
+            if current and current != variant_id:
+                frappe.throw(
+                    f"Item {item_code} is already linked to Shopify variant "
+                    f"{current}. Unlink it first if it should move to this "
+                    "variant.")
+            write_sku = _truthy(entry.get("write_sku"))
+            chosen_sku = str(entry.get("sku") or "").strip() or item_code
+            if write_sku:
+                if not SKU_PATTERN.match(chosen_sku):
+                    frappe.throw(
+                        f"SKU '{chosen_sku}' cannot be written to Shopify: "
+                        "use only letters, digits, dash, underscore and dot "
+                        "(no spaces). Enter a SKU in the row, or link "
+                        "without writing the SKU - the variant link alone "
+                        "is enough for order import.")
+                others = [vid for vid in sku_owners.get(chosen_sku, [])
+                          if vid != variant_id]
+                if others:
+                    frappe.throw(
+                        f"SKU {chosen_sku} is already used by another "
+                        "Shopify variant. Choose a different SKU or link "
+                        "without writing.")
+                if chosen_sku != item_code and frappe.db.exists("Item", chosen_sku):
+                    frappe.throw(
+                        f"SKU {chosen_sku} is the code of another ERP Item, "
+                        "so orders would map to that item by SKU. Choose a "
+                        "different SKU or link without writing.")
+            elif variant["sku"] and len(sku_owners.get(variant["sku"], [])) > 1:
+                frappe.throw(
+                    f"SKU {variant['sku']} is used by more than one Shopify "
+                    "variant. Fix the SKUs in Shopify, or link with a new "
+                    "unique SKU written back.")
+            if (variant["sku"] and variant["sku"] != item_code
+                    and frappe.db.exists("Item", variant["sku"])
+                    and not (write_sku and chosen_sku != variant["sku"])):
+                frappe.throw(
+                    f"This variant's SKU {variant['sku']} is the code of "
+                    f"another ERP Item, so order import would use that item "
+                    f"by SKU, not {item_code}. Link that item instead, or "
+                    "write a different SKU to Shopify while linking.")
+            already = current == variant_id
+            # Save the ERP link first: import works through the variant ID
+            # immediately, whatever happens to the optional SKU write.
+            frappe.db.set_value("Item", item_code, {
+                "custom_ec_shopify_product_id": product["id"],
+                "custom_ec_shopify_variant_id": variant_id})
+            result.update(status="already_linked" if already else "linked",
+                          sku=variant["sku"])
+            if write_sku:
+                result["sku"] = chosen_sku
+                if chosen_sku == variant["sku"]:
+                    result["sku_written"] = True
+                else:
+                    try:
+                        if token is None:
+                            token = _token(cfg)
+                        update_variant(cfg.shopify_store_url, token,
+                                       cfg.get("shopify_api_version"),
+                                       variant_id, sku=chosen_sku)
+                        result.update(status="linked_sku_written",
+                                      sku_written=True)
+                    except Exception as error:
+                        result.update(
+                            status="linked_sku_write_failed",
+                            error="ERP link saved, so order import already "
+                                  "works by variant ID, but writing SKU "
+                                  f"{chosen_sku} to Shopify failed: {error} "
+                                  "Add the write_products scope, release a "
+                                  "new app version and re-approve it on the "
+                                  "store, then link again with SKU writing "
+                                  "to retry."[:300])
+        except Exception as error:  # per-row result; other rows still process
+            result.update(status="error", error=str(error)[:300])
+    return results
+
+
+@frappe.whitelist(methods=["POST"])
+def unlink_items_from_shopify(selection):
+    """Clear the Shopify link fields on ERP Items; delete/change nothing else.
+
+    Rows are {variant_id, item_code?} (or bare variant IDs). The Shopify
+    SKU is not changed, so a variant whose SKU still equals the Item code
+    keeps mapping by SKU and cannot be unlinked this way.
+    """
+    frappe.has_permission("Item", ptype="write", throw=True)
+    selected = _selection(selection, "Shopify variants")
+    results, seen = [], set()
+    for entry in selected:
+        if isinstance(entry, dict):
+            variant_id = str(entry.get("variant_id") or "")
+            item_code = str(entry.get("item_code") or "").strip()
+        else:
+            variant_id, item_code = str(entry or ""), ""
+        result = dict(variant_id=variant_id, item_code=item_code,
+                      status="", error="")
+        results.append(result)
+        try:
+            if not variant_id or variant_id in seen:
+                frappe.throw("Select distinct Shopify variants.")
+            seen.add(variant_id)
+            owner = frappe.db.get_value(
+                "Item", {"custom_ec_shopify_variant_id": variant_id}, "name")
+            if not owner:
+                if item_code and frappe.db.exists("Item", item_code):
+                    frappe.throw(
+                        f"Item {item_code} has no Shopify variant link to "
+                        "clear; this row maps by SKU = Item code. Change "
+                        "the SKU in Shopify or the Item code to unmap it.")
+                frappe.throw("No ERP Item is linked to this Shopify variant.")
+            if item_code and owner != item_code:
+                frappe.throw(
+                    f"This variant is linked to Item {owner}, not "
+                    f"{item_code}. Refresh the list and unlink that row.")
+            doc = frappe.get_doc("Item", owner)
+            doc.check_permission("write")
+            frappe.db.set_value("Item", owner, {
+                "custom_ec_shopify_product_id": None,
+                "custom_ec_shopify_variant_id": None})
+            result.update(item_code=owner, status="unlinked")
+        except Exception as error:  # per-row result; other rows still process
             result.update(status="error", error=str(error)[:300])
     return results

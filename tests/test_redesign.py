@@ -813,6 +813,12 @@ class ProductSyncApi(unittest.TestCase):
         result = self.api.list_product_sync()
         self.assertEqual(result["total_rows"], 2)
         self.assertEqual([row["item_code"] for row in result["erp_only"]], ["ERP-ONLY"])
+        # Picker for manual linking lists every active stock item,
+        # including mapped ones, code + name only.
+        self.assertEqual([row["item_code"] for row in result["erp_items"]],
+                         ["ITEM-1", "ERP-ONLY"])
+        self.assertEqual(result["total_erp_items"], 2)
+        self.assertFalse(result["erp_items_capped"])
 
     def test_create_missing_and_empty_sku_writeback(self):
         self.products = [normalize_product(dict(RAW_PRODUCT, variants=[
@@ -858,6 +864,138 @@ class ProductSyncApi(unittest.TestCase):
         doc.saved = False
         doc.save = lambda: setattr(doc, "saved", True)
         return doc
+
+    def _linkable_doc(self, name="Apricot Scrub 300g Jar", **values):
+        doc = self._item_doc(name=name, item_name=name, **values)
+        doc.disabled = values.get("disabled", 0)
+        self.db.get_doc.return_value = doc
+        self.db.db.exists.side_effect = (
+            lambda dt, item: item in (name, "ITEM-1", "Products"))
+        return doc
+
+    def test_classify_mapped_via_manual_link(self):
+        items = [product_row(name="Apricot Scrub 300g Jar",
+                             item_name="Apricot Scrub 300g Jar",
+                             custom_ec_shopify_variant_id="556")]
+        rows, mapped = self.api.classify(self.products, items)
+        # Empty-SKU variant maps through the stored variant link, even
+        # though the ERP code is descriptive and differs from any SKU.
+        self.assertEqual(rows[1]["status"], "mapped")
+        self.assertEqual(rows[1]["item_code"], "Apricot Scrub 300g Jar")
+        self.assertIn("Linked to ERP Item", rows[1]["note"])
+        self.assertEqual(mapped, {"Apricot Scrub 300g Jar"})
+
+    def test_link_existing_item_creates_nothing(self):
+        self._linkable_doc()
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar"}])
+        self.assertEqual(results[0]["status"], "linked")
+        self.assertEqual(self.created, [])  # nothing created
+        self.assertEqual(self.written, [])  # SKU not written by default
+        self.db.db.set_value.assert_called_once_with(
+            "Item", "Apricot Scrub 300g Jar",
+            {"custom_ec_shopify_product_id": "444",
+             "custom_ec_shopify_variant_id": "556"})
+
+    def test_link_idempotent_and_conflicts(self):
+        doc = self._linkable_doc(custom_ec_shopify_variant_id="556")
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "Apricot Scrub 300g Jar" if dt == "Item" else None)
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar"}])
+        self.assertEqual(results[0]["status"], "already_linked")
+        # Another Item already owns this variant: never stolen silently.
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "OTHER-ITEM" if dt == "Item" else None)
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("already linked to Item OTHER-ITEM", results[0]["error"])
+        # This Item is linked to a different variant.
+        doc.custom_ec_shopify_variant_id = "999"
+        self.db.db.get_value.side_effect = lambda *a, **kw: None
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("already linked to Shopify variant 999", results[0]["error"])
+
+    def test_link_missing_or_disabled_item(self):
+        self._linkable_doc()
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "NOPE-1"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("does not exist", results[0]["error"])
+        self._linkable_doc(disabled=1)
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("disabled", results[0]["error"])
+        self.db.db.set_value.assert_not_called()
+
+    def test_link_sku_matches_other_item_rejected(self):
+        # Variant 555 has SKU ITEM-1, which is another ERP Item's code;
+        # linking it elsewhere would still import as ITEM-1 by SKU.
+        self._linkable_doc()
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "555", "item_code": "Apricot Scrub 300g Jar"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("another ERP Item", results[0]["error"])
+        self.db.db.set_value.assert_not_called()
+
+    def test_link_write_sku_success_and_invalid(self):
+        self._linkable_doc()
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar",
+              "sku": "APRICOT-01", "write_sku": True}])
+        self.assertEqual(results[0]["status"], "linked_sku_written")
+        self.assertTrue(results[0]["sku_written"])
+        self.assertEqual(self.written[0][1]["sku"], "APRICOT-01")
+        # Descriptive codes with spaces cannot be written as a SKU;
+        # rejected before anything is saved.
+        self.db.db.set_value.reset_mock()
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar",
+              "sku": "Apricot Scrub", "write_sku": True}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("no spaces", results[0]["error"])
+        self.assertIn("link without writing", results[0]["error"])
+        self.db.db.set_value.assert_not_called()
+
+    def test_link_sku_write_failure_keeps_link(self):
+        self._linkable_doc()
+        def reject(*a, **kw):
+            raise ValueError("Shopify rejected the request (HTTP 403).")
+        self.api.update_variant = reject
+        results = self.api.link_items_to_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar",
+              "sku": "APRICOT-01", "write_sku": True}])
+        self.assertEqual(results[0]["status"], "linked_sku_write_failed")
+        self.assertFalse(results[0]["sku_written"])
+        self.assertIn("ERP link saved", results[0]["error"])
+        # The ERP link was still saved, so import works by variant ID.
+        self.db.db.set_value.assert_called_once()
+
+    def test_unlink_clears_fields_only(self):
+        self._linkable_doc(custom_ec_shopify_variant_id="556")
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "Apricot Scrub 300g Jar" if dt == "Item" else None)
+        results = self.api.unlink_items_from_shopify(
+            [{"variant_id": "556", "item_code": "Apricot Scrub 300g Jar"}])
+        self.assertEqual(results[0]["status"], "unlinked")
+        self.assertEqual(self.written, [])  # Shopify SKU untouched
+        self.db.db.set_value.assert_called_once_with(
+            "Item", "Apricot Scrub 300g Jar",
+            {"custom_ec_shopify_product_id": None,
+             "custom_ec_shopify_variant_id": None})
+        # Mapped by SKU only: nothing to clear, clear explanation.
+        self.db.db.get_value.side_effect = lambda *a, **kw: None
+        results = self.api.unlink_items_from_shopify(
+            [{"variant_id": "555", "item_code": "ITEM-1"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("maps by SKU", results[0]["error"])
 
     def test_push_create_update_and_adopt(self):
         doc = self._item_doc(name="NEW-9", item_name="New Thing", standard_rate=500)

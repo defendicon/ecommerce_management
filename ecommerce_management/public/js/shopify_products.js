@@ -16,7 +16,7 @@
             fields: [{fieldtype: "HTML", fieldname: "products"}]
         });
         const box = dialog.fields_dict.products.$wrapper;
-        let rows = [], erpOnly = [];
+        let rows = [], erpOnly = [], erpItems = [];
 
         const selectedRows = () => Array.from(
             box.find("input.ec-shopify-variant:checked"), el => rows[Number(el.value)]);
@@ -45,9 +45,14 @@
             });
             rows = message.rows || [];
             erpOnly = message.erp_only || [];
+            erpItems = message.erp_items || [];
+            const pickerOptions = erpItems.map(item =>
+                "<option value='" + esc(item.item_code) + "'>" +
+                esc(item.item_code) + " — " + esc(item.item_name) + "</option>").join("");
             const body = rows.map((row, i) => {
                 const [color, label] = BADGES[row.status] || ["grey", row.status];
-                const selectable = ["missing_in_erp", "empty_sku", "mapped", "bundle_mapped"].includes(row.status);
+                const selectable = ["missing_in_erp", "empty_sku", "mapped",
+                    "bundle_mapped", "conflict"].includes(row.status);
                 const check = selectable
                     ? "<input type='checkbox' class='ec-shopify-variant' value='" + i + "'>"
                     : "";
@@ -55,7 +60,18 @@
                         (row.status === "bundle_mapped" && !row.sku)
                     ? "<input type='text' class='form-control input-xs ec-sku-input' data-row='" + i +
                       "' value='" + esc(row.suggested_sku) + "' style='min-width:150px'>"
+                    : row.status === "missing_in_erp"
+                    ? "<input type='text' class='form-control input-xs ec-sku-input' data-row='" + i +
+                      "' value='" + esc(row.sku) + "' style='min-width:150px' title='" +
+                      esc(__("SKU written to Shopify only if Link is run with SKU writing ticked")) + "'>"
                     : esc(row.sku);
+                // Existing-item picker for manual linking: the product may
+                // already exist in ERP under a different code.
+                const picker = ["missing_in_erp", "empty_sku"].includes(row.status)
+                    ? "<input type='text' class='form-control input-xs ec-link-item' data-row='" + i +
+                      "' list='ec-erp-items' placeholder='" +
+                      esc(__("Existing ERP item code")) + "' style='min-width:170px'>"
+                    : "";
                 const diff = row.diff && row.diff.length
                     ? "<div class='text-muted'>" + __("Differs: {0}", [row.diff.join(", ")]) + "</div>"
                     : "";
@@ -66,7 +82,8 @@
                     "</td><td>" + sku + "</td><td>" + esc(row.price) + "</td><td>" +
                     (row.status === "bundle_mapped"
                         ? esc(row.bundle_summary || __("Bundle recipe"))
-                        : esc(row.item_code || "—") +
+                        : picker ||
+                          esc(row.item_code || "—") +
                           (row.item_name ? "<div class='text-muted'>" + esc(row.item_name) + "</div>" : "")) +
                     "</td><td><span class='indicator-pill " + color + "'>" + label + "</span>" +
                     diff + note + "</td></tr>";
@@ -80,9 +97,17 @@
                     "online and retail prices differ. The Shopify price shown is information " +
                     "only; it appears on imported order lines, never in the Item master. " +
                     "Preview first; only selected rows change, and nothing is deleted. " +
+                    "If a product already exists in both ERP and Shopify under a " +
+                    "different code, pick the existing ERP item in its row and Link " +
+                    "it — nothing is created, and order import then uses that item " +
+                    "even if the Shopify SKU differs or is empty. " +
                     "Combos with free gifts use a bundle recipe keyed by the Shopify " +
                     "SKU — no ERP combo item is created for them. " +
                     "Writing to Shopify needs the write_products scope.") + "</p>" +
+                "<datalist id='ec-erp-items'>" + pickerOptions + "</datalist>" +
+                (message.erp_items_capped
+                    ? "<p class='text-muted'>" + __("ERP item picker shows the first {0} of {1} active stock items; type the exact Item code if yours is not listed.",
+                        [erpItems.length, message.total_erp_items]) + "</p>" : "") +
                 "<div style='display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px'>" +
                 "<button type='button' class='btn btn-default btn-xs ec-refresh'>" + __("Refresh") + "</button>" +
                 "<button type='button' class='btn btn-primary btn-xs ec-create'>" +
@@ -93,6 +118,13 @@
                 __("Push ERP name/SKU to Shopify") + "</button>" +
                 "<button type='button' class='btn btn-default btn-xs ec-bundle'>" +
                 __("Bundle recipe for selected") + "</button>" +
+                "<button type='button' class='btn btn-default btn-xs ec-link'>" +
+                __("Link selected to ERP item") + "</button>" +
+                "<label style='font-weight:normal;margin:0'>" +
+                "<input type='checkbox' class='ec-link-write-sku'> " +
+                __("Also write SKU to Shopify") + "</label>" +
+                "<button type='button' class='btn btn-default btn-xs ec-unlink'>" +
+                __("Unlink selected") + "</button>" +
                 "<span class='ec-count text-muted'></span></div>" +
                 (rows.length
                     ? "<div class='table-responsive' style='max-height:42vh;overflow:auto'>" +
@@ -186,6 +218,54 @@
                         row.variant.toLowerCase() !== "default title"
                         ? " (" + row.variant + ")" : "")
                 });
+            });
+            box.find(".ec-link").on("click", () => {
+                const selected = selectedRows().filter(row =>
+                    ["missing_in_erp", "empty_sku"].includes(row.status));
+                const writeSku = box.find(".ec-link-write-sku").is(":checked");
+                const entries = selected.map(row => {
+                    const i = rows.indexOf(row);
+                    return {
+                        variant_id: row.variant_id,
+                        item_code: (box.find(".ec-link-item[data-row='" + i + "']").val() || "").trim(),
+                        sku: (box.find(".ec-sku-input[data-row='" + i + "']").val() || "").trim(),
+                        write_sku: writeSku
+                    };
+                });
+                if (entries.some(entry => !entry.item_code)) {
+                    return frappe.msgprint(
+                        __("Pick an existing ERP item in every selected row first."));
+                }
+                confirmRun(__("Link {0} Shopify variants to existing ERP items?", [selected.length]),
+                    selected.length,
+                    __("Nothing is created or deleted and prices are untouched; the " +
+                       "Shopify variant ID is stored on the ERP item you picked, so " +
+                       "order import uses that item even if its code differs from " +
+                       "the Shopify SKU or the SKU is empty.") +
+                    (writeSku
+                        ? "<br>" + __("The SKU in each row will also be written to " +
+                            "Shopify (write_products scope required). If that write " +
+                            "fails, the ERP link is still saved and the failure is " +
+                            "reported per row.")
+                        : "<br>" + __("The Shopify SKU is left as it is.")),
+                    () => run("ecommerce_management.products.link_items_to_shopify", {
+                        selection: JSON.stringify(entries)
+                    }, __("Link to ERP item")));
+            });
+            box.find(".ec-unlink").on("click", () => {
+                const selected = selectedRows().filter(row =>
+                    ["mapped", "conflict"].includes(row.status));
+                confirmRun(__("Unlink {0} Shopify variants from ERP items?", [selected.length]),
+                    selected.length,
+                    __("Only the stored Shopify link fields on the ERP item are " +
+                       "cleared. Nothing is deleted, prices are untouched and the " +
+                       "Shopify SKU is not changed, so a row mapping by SKU = Item " +
+                       "code keeps mapping by SKU."),
+                    () => run("ecommerce_management.products.unlink_items_from_shopify", {
+                        selection: JSON.stringify(selected.map(row => ({
+                            variant_id: row.variant_id, item_code: row.item_code
+                        })))
+                    }, __("Unlink")));
             });
             box.find(".ec-push-erp").on("click", () => {
                 const selected = selectedErp();
