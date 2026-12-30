@@ -23,7 +23,14 @@ def _settings():
 
 def _token(cfg):
     def password(field):
-        return cfg.get_password(field) if hasattr(cfg, "get_password") else None
+        # An unset Password field has no stored secret; Frappe raises
+        # "Password not found" for it, so treat empty as missing.
+        if not cfg.get(field) or not hasattr(cfg, "get_password"):
+            return None
+        try:
+            return cfg.get_password(field, raise_exception=False)
+        except TypeError:
+            return cfg.get_password(field)
 
     try:
         return access_token(cfg.shopify_store_url, cfg.get("shopify_client_id"),

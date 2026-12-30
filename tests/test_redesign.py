@@ -80,7 +80,12 @@ class Cfg:
     def get(self, key):
         return getattr(self, key, None)
 
-    def get_password(self, field):
+    def get_password(self, field, raise_exception=True):
+        # Like Frappe: an unset Password field has no stored secret.
+        if not getattr(self, field, None):
+            if raise_exception:
+                raise Exception(f"Password not found for EC Settings {field}")
+            return None
         return "test-token" if field == "shopify_access_token" else None
 
 
@@ -204,6 +209,7 @@ class ShopifyImport(unittest.TestCase):
         self.api = load_module("orders_test", "orders.py", self.db, utils)
         self.cfg = Cfg(company="Co", customer="Shop", shopify_store_url="example.myshopify.com",
                        shopify_api_version="2025-01", shipping_item="SHIP",
+                       shopify_access_token="********",  # masked, as Frappe returns it
                        fallback_item=None, dispatch_warehouse="Main")
         self.db.get_single.return_value = self.cfg
         self.db.db.exists.side_effect = lambda dt, name: name == "ITEM-1"
