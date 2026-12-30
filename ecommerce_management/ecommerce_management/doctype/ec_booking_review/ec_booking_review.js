@@ -420,6 +420,19 @@ function openHistoricalClearance(frm) {
     const money = x => "PKR " + Number(x || 0).toLocaleString("en-US",
         {minimumFractionDigits: 2, maximumFractionDigits: 2});
     let lastArgs = null, lastCsv = "";
+    const currentArgs = () => {
+        const values = dialog.get_values(true) || {};
+        return {review, cleared_cns: values.cleared_cns || "",
+                cutover_date: values.cutover_date || ""};
+    };
+    const errorText = error => {
+        try {
+            const messages = JSON.parse(error?._server_messages || "[]");
+            const first = messages.length ? JSON.parse(messages[0]) : null;
+            if (first?.message) return first.message;
+        } catch (e) { /* fall through to generic text */ }
+        return error?.message || __("Something went wrong. Check the browser console and Error Log.");
+    };
     const dialog = new frappe.ui.Dialog({
         title: __("Historical Clearance — past parcels and cutover"),
         size: "extra-large",
@@ -442,17 +455,30 @@ function openHistoricalClearance(frm) {
         ],
         primary_action_label: __("Run clearance"),
         async primary_action(values) {
-            if (frm.doc.name !== review || frm.is_dirty()) {
-                return frappe.msgprint(__("Save and reopen the review."));
+            const button = dialog.get_primary_btn();
+            const label = button.text();
+            button.prop("disabled", true).text(__("Running…"));
+            try {
+                if (frm.doc.name !== review || frm.is_dirty()) {
+                    throw new Error(__("Save and reopen the review."));
+                }
+                lastArgs = {review, cleared_cns: values.cleared_cns || "",
+                            cutover_date: values.cutover_date || ""};
+                const {message: result} = await frappe.call({
+                    method: "ecommerce_management.clearance.run_clearance",
+                    args: lastArgs, freeze: true
+                });
+                lastCsv = result.csv || "";
+                render(result);
+                frappe.show_alert({message: __("Clearance finished"), indicator: "green"});
+            } catch (error) {
+                box.html("<div class='ec-summary'><p><strong>" + esc(__("Clearance failed")) +
+                    "</strong><br>" + esc(errorText(error)) + "</p></div>");
+                frappe.msgprint({title: __("Clearance failed"),
+                    message: esc(errorText(error)), indicator: "red"});
+            } finally {
+                button.prop("disabled", false).text(label);
             }
-            lastArgs = {review, cleared_cns: values.cleared_cns || "",
-                        cutover_date: values.cutover_date || ""};
-            const {message: result} = await frappe.call({
-                method: "ecommerce_management.clearance.run_clearance",
-                args: lastArgs, freeze: true
-            });
-            lastCsv = result.csv || "";
-            render(result);
         }
     });
     const box = dialog.fields_dict.results.$wrapper.addClass("ec-ui");
@@ -494,29 +520,80 @@ function openHistoricalClearance(frm) {
             "<button type='button' class='btn btn-default btn-sm ec-clearance-csv'>" +
             __("Download CSV") + "</button>" +
             "<button type='button' class='btn btn-primary btn-sm ec-clearance-archive'>" +
-            __("Archive cleared parcels") + "</button></div></div>");
-        box.find(".ec-clearance-csv").on("click", () => {
-            const url = URL.createObjectURL(new Blob([lastCsv], {type: "text/csv"}));
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = "historical-clearance-" + review + ".csv";
-            link.click();
-            URL.revokeObjectURL(url);
+            __("Archive cleared parcels") + "</button></div></div>" +
+            "<div class='ec-clearance-status' aria-live='polite'></div>");
+        const status = (html) => box.find(".ec-clearance-status")
+            .html("<div class='ec-summary'><p>" + html + "</p></div>");
+        box.find(".ec-clearance-csv").on("click", function () {
+            const button = $(this), label = button.text();
+            button.prop("disabled", true).text(__("Preparing CSV…"));
+            try {
+                if (!lastCsv) throw new Error(__("Run clearance first, then download the CSV."));
+                const url = URL.createObjectURL(new Blob([lastCsv], {type: "text/csv"}));
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "historical-clearance-" + review + ".csv";
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                // Revoking immediately can cancel the download in some browsers.
+                setTimeout(() => URL.revokeObjectURL(url), 4000);
+                status(esc(__("CSV download started. If nothing downloaded, allow downloads for this site and try again.")));
+                frappe.show_alert({message: __("CSV download started"), indicator: "green"});
+            } catch (error) {
+                status("<strong>" + esc(__("CSV download failed")) + "</strong><br>" +
+                    esc(errorText(error)));
+            } finally {
+                button.prop("disabled", false).text(label);
+            }
         });
-        box.find(".ec-clearance-archive").on("click", () => {
-            frappe.confirm(__("Archive cleared delivered parcels as locked historical " +
-                "shipments? Only parcels with a matched, fully paid invoice are archived. " +
-                "Parcels without an invoice stay in the clearance result only. " +
-                "No accounting, stock or settlement effect. Safe to re-run."), async () => {
-                const {message: outcome} = await frappe.call({
-                    method: "ecommerce_management.clearance.archive_cleared",
-                    args: lastArgs, freeze: true
-                });
-                const lines = Object.entries(outcome.counts || {})
-                    .map(([key, n]) => esc(key) + ": " + esc(n)).join("<br>");
-                frappe.msgprint(__("Archive finished.") + "<br>" + lines);
-                frm.reload_doc();
-            });
+        box.find(".ec-clearance-archive").on("click", function () {
+            const button = $(this), label = button.text();
+            // Inline two-step confirm inside this dialog: a separate confirm
+            // modal can open behind the extra-large clearance dialog and
+            // look like the button did nothing.
+            if (!button.data("confirming")) {
+                button.data("confirming", true)
+                    .text(__("Click again to confirm archive"));
+                status(esc(__("Archive cleared delivered parcels as locked historical " +
+                    "shipments? Only parcels with a matched, fully paid invoice are " +
+                    "archived. Parcels without an invoice stay in the clearance " +
+                    "result only. No accounting, stock or settlement effect. " +
+                    "Safe to re-run. Click the button again to confirm.")));
+                setTimeout(() => {
+                    if (button.data("confirming")) {
+                        button.data("confirming", false).text(label);
+                    }
+                }, 15000);
+                return;
+            }
+            button.data("confirming", false)
+                .prop("disabled", true).text(__("Archiving…"));
+            status(esc(__("Archiving cleared parcels…")));
+            (async () => {
+                try {
+                    // Rebuild from the dialog fields so archiving also works
+                    // when the result came from a saved summary.
+                    lastArgs = currentArgs();
+                    const {message: outcome} = await frappe.call({
+                        method: "ecommerce_management.clearance.archive_cleared",
+                        args: lastArgs, freeze: true
+                    });
+                    const lines = Object.entries(outcome.counts || {})
+                        .map(([key, n]) => esc(key) + ": " + esc(n)).join("<br>");
+                    status("<strong>" + esc(__("Archive finished.")) + "</strong><br>" +
+                        (lines || esc(__("No cleared parcels to archive."))));
+                    frappe.show_alert({message: __("Archive finished"), indicator: "green"});
+                    frm.reload_doc();
+                } catch (error) {
+                    status("<strong>" + esc(__("Archive failed")) + "</strong><br>" +
+                        esc(errorText(error)));
+                    frappe.msgprint({title: __("Archive failed"),
+                        message: esc(errorText(error)), indicator: "red"});
+                } finally {
+                    button.prop("disabled", false).text(label);
+                }
+            })();
         });
     }
     dialog.show();
