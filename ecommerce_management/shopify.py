@@ -166,6 +166,8 @@ def normalize_order(raw):
                         for d in line.get("discount_allocations") or []), Decimal(0))
         items.append(dict(
             sku=_text(line.get("sku"), 140),
+            variant_id=str(line.get("variant_id") or ""),
+            product_id=str(line.get("product_id") or ""),
             title=_text(line.get("title")),
             variant=_text(line.get("variant_title")),
             quantity=quantity,
@@ -260,3 +262,192 @@ def fetch_order(store_url, token, version, order_id, *, connection_factory=HTTPS
     if not isinstance(order, dict):
         raise ValueError("Shopify sent an unexpected response.")
     return normalize_order(order)
+
+
+def suggested_sku(title, variant_title="", taken=()):
+    """Deterministic SKU suggestion for a variant that has none.
+
+    Built from the product (and non-default variant) title words, uppercased
+    and hyphenated, then made unique against ``taken`` with a numeric suffix.
+    The user always confirms or edits the suggestion before it is used; a
+    title is never used as identity by itself.
+    """
+    def slug(text, limit):
+        words = re.findall(r"[A-Za-z0-9]+", str(text or "").upper())
+        return "-".join(words)[:limit].strip("-")
+
+    base = slug(title, 32) or "ITEM"
+    variant = slug(variant_title, 16)
+    if variant and variant not in ("DEFAULT-TITLE", "DEFAULT"):
+        base = (base + "-" + variant)[:48].strip("-")
+    used = {str(value).strip().upper() for value in taken if str(value or "").strip()}
+    candidate, suffix = base, 2
+    while candidate.upper() in used:
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    return candidate
+
+
+def normalize_product(raw):
+    """Normalize one Shopify REST product dict into the fields the app uses."""
+    if not isinstance(raw, dict) or not raw.get("id"):
+        raise ValueError("Shopify sent a product without an ID.")
+    variants = []
+    for variant in raw.get("variants") or []:
+        if not isinstance(variant, dict) or not variant.get("id"):
+            raise ValueError("Shopify sent a product variant without an ID.")
+        quantity = variant.get("inventory_quantity")
+        variants.append(dict(
+            id=str(variant["id"]),
+            title=_text(variant.get("title")),
+            sku=_text(variant.get("sku"), 140),
+            price=_amount(variant.get("price"), "variant price"),
+            inventory_quantity=quantity if isinstance(quantity, int) else None,
+            barcode=_text(variant.get("barcode"), 140),
+        ))
+    if not variants:
+        raise ValueError("Shopify sent a product without variants.")
+    return dict(
+        id=str(raw["id"]),
+        title=_text(raw.get("title")),
+        status=_text(raw.get("status"), 40),
+        variants=variants,
+    )
+
+
+def _call(store_url, token, method, path, body=None, *, connection_factory=HTTPSConnection):
+    """One bounded Admin API call. Returns (payload dict, response headers)."""
+    if not token:
+        raise ValueError("Shopify is not connected. Check EC Settings.")
+    connection = connection_factory(store_host(store_url), timeout=20)
+    try:
+        headers = {"X-Shopify-Access-Token": token, "Accept": "application/json"}
+        payload = None
+        if body is not None:
+            payload = json.dumps(body)
+            headers["Content-Type"] = "application/json"
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read(MAX_RESPONSE + 1)
+        if len(raw) > MAX_RESPONSE:
+            raise ValueError("Shopify response was too large.")
+        if response.status not in (200, 201):
+            raise ValueError(f"Shopify rejected the request (HTTP {response.status})."
+                             + _error_detail(raw))
+        data = json.loads(raw) if raw else {}
+        getheader = getattr(response, "getheader", None)
+        link = getheader("Link") if callable(getheader) else None
+    except (OSError, ValueError) as error:
+        if isinstance(error, ValueError) and str(error).startswith(("Shopify", "Set ", "Check ")):
+            raise
+        raise ValueError("Could not reach Shopify. Check the store URL and network.")
+    finally:
+        connection.close()
+    if not isinstance(data, dict):
+        raise ValueError("Shopify sent an unexpected response.")
+    return data, link
+
+
+def _next_page_info(link_header):
+    """Extract the rel="next" page_info cursor from a Shopify Link header."""
+    for part in str(link_header or "").split(","):
+        match = re.search(r"<([^>]+)>\s*;\s*rel=\"next\"", part)
+        if match:
+            query = urlparse(match.group(1)).query
+            for pair in query.split("&"):
+                if pair.startswith("page_info="):
+                    from urllib.parse import unquote
+                    return unquote(pair.split("=", 1)[1])
+    return None
+
+
+def fetch_products(store_url, token, version=None, *, max_products=1000,
+                   connection_factory=HTTPSConnection):
+    """Fetch products with variants, following page_info cursors.
+
+    Shopify returns at most 250 products per page; fetching stops after
+    ``max_products`` (default 1000) so a huge catalogue cannot stall the
+    dialog. Returns normalized products in Shopify's order.
+    """
+    max_products = max(1, min(int(max_products or 1000), 2500))
+    products, page_info = [], None
+    while len(products) < max_products:
+        query = {"limit": 250, "fields": "id,title,status,variants"}
+        if page_info:
+            query = {"limit": 250, "page_info": page_info}
+        path = f"/admin/api/{api_version(version)}/products.json?{urlencode(query)}"
+        payload, link = _call(store_url, token, "GET", path,
+                              connection_factory=connection_factory)
+        rows = payload.get("products")
+        if not isinstance(rows, list):
+            raise ValueError("Shopify sent an unexpected response.")
+        products.extend(normalize_product(row) for row in rows)
+        page_info = _next_page_info(link)
+        if not page_info or not rows:
+            break
+    return products[:max_products]
+
+
+def _shopify_id(value, label):
+    if not re.fullmatch(r"\d{1,30}", str(value or "")):
+        raise ValueError(f"Choose a valid Shopify {label}.")
+    return str(value)
+
+
+def _clean_sku(sku):
+    value = _text(sku, 140)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,139}", value):
+        raise ValueError("SKU must start with a letter or number and contain only "
+                         "letters, numbers, dots, underscores, slashes or hyphens.")
+    return value
+
+
+def update_variant(store_url, token, version, variant_id, *, sku=None, price=None,
+                   connection_factory=HTTPSConnection):
+    """Write SKU and/or price back to one Shopify variant (write_products)."""
+    variant = {"id": int(_shopify_id(variant_id, "variant"))}
+    if sku is not None:
+        variant["sku"] = _clean_sku(sku)
+    if price is not None:
+        variant["price"] = str(_amount(price, "variant price"))
+    if len(variant) == 1:
+        raise ValueError("Nothing to update on the Shopify variant.")
+    path = f"/admin/api/{api_version(version)}/variants/{variant['id']}.json"
+    payload, _ = _call(store_url, token, "PUT", path, {"variant": variant},
+                       connection_factory=connection_factory)
+    row = payload.get("variant")
+    if not isinstance(row, dict) or str(row.get("id")) != str(variant["id"]):
+        raise ValueError("Shopify sent an unexpected variant response.")
+    return row
+
+
+def create_product(store_url, token, version, *, title, sku, price,
+                   connection_factory=HTTPSConnection):
+    """Create a draft Shopify product with one variant (write_products).
+
+    Draft status is deliberate: pushing from ERP never publishes to the
+    storefront by surprise; the merchant activates it in Shopify admin.
+    """
+    title = _text(title)
+    if not title:
+        raise ValueError("Enter a product title before pushing to Shopify.")
+    body = {"product": {"title": title, "status": "draft", "variants": [
+        {"sku": _clean_sku(sku), "price": str(_amount(price, "variant price"))}]}}
+    path = f"/admin/api/{api_version(version)}/products.json"
+    payload, _ = _call(store_url, token, "POST", path, body,
+                       connection_factory=connection_factory)
+    return normalize_product(payload.get("product"))
+
+
+def update_product(store_url, token, version, product_id, *, title,
+                   connection_factory=HTTPSConnection):
+    """Update a Shopify product title (write_products)."""
+    title = _text(title)
+    if not title:
+        raise ValueError("Enter a product title before pushing to Shopify.")
+    product_id = _shopify_id(product_id, "product")
+    path = f"/admin/api/{api_version(version)}/products/{product_id}.json"
+    payload, _ = _call(store_url, token, "PUT", path,
+                       {"product": {"id": int(product_id), "title": title}},
+                       connection_factory=connection_factory)
+    return normalize_product(payload.get("product"))

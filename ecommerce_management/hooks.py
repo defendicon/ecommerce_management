@@ -10,7 +10,8 @@ after_install = "ecommerce_management.setup.install"
 after_migrate = "ecommerce_management.setup.install"
 doctype_js = {"Sales Invoice": "public/js/invoice.js",
               "Sales Order": "public/js/sales_order.js"}
-doctype_list_js = {"Sales Order": "public/js/shopify_orders.js"}
+doctype_list_js = {"Sales Order": "public/js/shopify_orders.js",
+                   "Item": "public/js/shopify_products.js"}
 scheduler_events = {"hourly": ["ecommerce_management.sync.poll"]}
 doc_events = {
     "Sales Invoice": {

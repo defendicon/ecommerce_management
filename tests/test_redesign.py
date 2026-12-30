@@ -14,8 +14,10 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock, patch
 
-from ecommerce_management.shopify import (TokenCache, exchange_token, fetch_order,
-                                        fetch_orders, normalize_order, store_host)
+from ecommerce_management.shopify import (TokenCache, create_product, exchange_token,
+                                        fetch_order, fetch_orders, fetch_products,
+                                        normalize_order, normalize_product,
+                                        suggested_sku, store_host, update_variant)
 
 ROOT = Path(__file__).parents[1] / "ecommerce_management"
 
@@ -98,7 +100,8 @@ RAW_ORDER = {
     "shipping_address": {"name": "Test Buyer", "phone": "03000000000",
                          "address1": "1 Test Street", "city": "Lahore",
                          "province": "Punjab", "zip": "54000", "country": "Pakistan"},
-    "line_items": [{"sku": "ITEM-1", "title": "Test Item", "variant_title": "Red",
+    "line_items": [{"sku": "ITEM-1", "variant_id": 555, "product_id": 444,
+                    "title": "Test Item", "variant_title": "Red",
                     "quantity": 1, "price": "1199.00", "discount_allocations": []}],
     "shipping_lines": [{"price": "250.00"}],
 }
@@ -113,6 +116,8 @@ class ShopifyParsing(unittest.TestCase):
         self.assertEqual(order["shipping"], Decimal("250.00"))
         self.assertEqual(order["total"], Decimal("1449.00"))
         self.assertEqual(order["items"][0]["sku"], "ITEM-1")
+        self.assertEqual(order["items"][0]["variant_id"], "555")
+        self.assertEqual(order["items"][0]["product_id"], "444")
 
     def test_store_host(self):
         self.assertEqual(store_host("https://example.myshopify.com/"), "example.myshopify.com")
@@ -243,6 +248,20 @@ class ShopifyImport(unittest.TestCase):
         self.cfg.fallback_item = "GENERIC"
         self.api.import_shopify_orders(["111"])
         self.assertEqual(self.doc.items[0].item_code, "GENERIC")
+
+    def test_import_by_variant_link_when_sku_empty(self):
+        # Old orders may carry an empty SKU from before product sync wrote
+        # one back; the linked variant ID still identifies the Item.
+        import copy
+        raw = copy.deepcopy(RAW_ORDER)
+        raw["line_items"][0]["sku"] = ""
+        self.api.fetch_order = lambda *a, **kw: normalize_order(raw)
+        self.db.db.exists.side_effect = lambda dt, name: False
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "ITEM-1" if dt == "Item" else None)
+        self.api.import_shopify_orders(["111"])
+        self.assertEqual(self.doc.items[0].item_code, "ITEM-1")
 
     def test_shipping_item_required(self):
         self.cfg.shipping_item = None
@@ -476,6 +495,232 @@ class PayoutVoucher(unittest.TestCase):
         self.assertEqual(allocations, {"A": Decimal(200), "B": Decimal(50)})
         with self.assertRaises(ValueError):
             self.m.allocate_lump(401, [("A", "2026-01-01", Decimal(400))])
+
+
+RAW_PRODUCT = {
+    "id": 444, "title": "Glow Combo", "status": "active",
+    "variants": [
+        {"id": 555, "title": "Red", "sku": "ITEM-1", "price": "1199.00",
+         "inventory_quantity": 7, "barcode": "123"},
+        {"id": 556, "title": "Blue", "sku": "", "price": "1299.00",
+         "inventory_quantity": None, "barcode": None},
+    ],
+}
+
+
+def product_row(**values):
+    base = dict(name="ITEM-1", item_name="Glow Combo (Red)", standard_rate=1199,
+                is_stock_item=1, disabled=0,
+                custom_ec_shopify_product_id=None, custom_ec_shopify_variant_id=None)
+    base.update(values)
+    return NS(**base)
+
+
+class ProductParsing(unittest.TestCase):
+    def _connection(self, pages):
+        seen = []
+
+        class Connection:
+            def __init__(self, host, timeout):
+                pass
+
+            def request(self, method, path, body=None, headers=None):
+                seen.append(dict(method=method, path=path, body=body, headers=headers))
+                self.page = pages[len(seen) - 1]
+
+            def getresponse(self):
+                status, payload, link = self.page
+                response = NS(status=status)
+                response.read = lambda limit: json.dumps(payload).encode()
+                response.getheader = lambda name: link if name == "Link" else None
+                return response
+
+            def close(self):
+                pass
+
+        return Connection, seen
+
+    def test_normalize_and_suggested_sku(self):
+        product = normalize_product(RAW_PRODUCT)
+        self.assertEqual(product["variants"][0]["sku"], "ITEM-1")
+        self.assertEqual(product["variants"][0]["price"], Decimal("1199.00"))
+        self.assertIsNone(product["variants"][1]["inventory_quantity"])
+        self.assertEqual(suggested_sku("Glow & Radiance Facial Combo!", "Buy 2 Get 1"),
+                         "GLOW-RADIANCE-FACIAL-COMBO-BUY-2-GET-1")
+        self.assertEqual(suggested_sku("Soap", "Default Title"), "SOAP")
+        self.assertEqual(suggested_sku("Soap", "", taken={"SOAP", "soap-2"}), "SOAP-3")
+        self.assertEqual(suggested_sku("", ""), "ITEM")
+
+    def test_fetch_products_pagination_and_cap(self):
+        link = '<https://example.myshopify.com/admin/api/2025-01/products.json' \
+               '?limit=250&page_info=CURSOR2>; rel="next"'
+        second = dict(RAW_PRODUCT, id=445, title="Second",
+                      variants=[dict(RAW_PRODUCT["variants"][0], id=557, sku="ITEM-2")])
+        connection, seen = self._connection(
+            [(200, {"products": [RAW_PRODUCT]}, link),
+             (200, {"products": [second]}, None)])
+        products = fetch_products("example.myshopify.com", "secret", "2025-01",
+                                  connection_factory=connection)
+        self.assertEqual([row["id"] for row in products], ["444", "445"])
+        self.assertIn("limit=250", seen[0]["path"])
+        self.assertIn("page_info=CURSOR2", seen[1]["path"])
+        connection, seen = self._connection([(200, {"products": [RAW_PRODUCT]}, link)])
+        capped = fetch_products("example.myshopify.com", "secret", None,
+                                max_products=1, connection_factory=connection)
+        self.assertEqual(len(capped), 1)
+        self.assertEqual(len(seen), 1)
+
+    def test_write_calls(self):
+        connection, seen = self._connection(
+            [(200, {"variant": {"id": 556, "sku": "GLOW-BLUE"}}, None)])
+        update_variant("example.myshopify.com", "secret", None, 556,
+                       sku="GLOW-BLUE", connection_factory=connection)
+        self.assertEqual(seen[0]["method"], "PUT")
+        self.assertIn("/variants/556.json", seen[0]["path"])
+        self.assertEqual(json.loads(seen[0]["body"])["variant"]["sku"], "GLOW-BLUE")
+        connection, seen = self._connection([(201, {"product": RAW_PRODUCT}, None)])
+        created = create_product("example.myshopify.com", "secret", None,
+                                 title="Glow Combo", sku="ITEM-1", price=1199,
+                                 connection_factory=connection)
+        self.assertEqual(created["id"], "444")
+        body = json.loads(seen[0]["body"])["product"]
+        self.assertEqual(body["status"], "draft")
+        self.assertEqual(body["variants"][0]["sku"], "ITEM-1")
+        connection, _ = self._connection(
+            [(403, {"errors": "requires write_products scope"}, None)])
+        with self.assertRaisesRegex(ValueError, "write_products"):
+            update_variant("example.myshopify.com", "secret", None, 556,
+                           sku="X-1", connection_factory=connection)
+
+
+class ProductSyncApi(unittest.TestCase):
+    def setUp(self):
+        self.db = fake_frappe()
+        utils = NS(nowdate=lambda: "2026-12-30",
+                   add_days=lambda day, n: str(date.fromisoformat(day) + timedelta(days=n)))
+        # products.py imports helpers from orders.py; load that first.
+        orders = load_module("orders", "orders.py", self.db, utils)
+        sys.modules["ecommerce_management.orders"] = orders
+        self.api = load_module("products_test", "products.py", self.db, utils)
+        self.cfg = Cfg(company="Co", customer="Shop",
+                       shopify_store_url="example.myshopify.com",
+                       shopify_api_version="2025-01", shipping_item="SHIP",
+                       fallback_item=None, default_item_group="Products",
+                       shopify_access_token="********")
+        self.db.get_single.return_value = self.cfg
+        self.products = [normalize_product(RAW_PRODUCT)]
+        self.api.fetch_products = lambda *a, **kw: self.products
+        self.items = [product_row()]
+        self.db.get_list.return_value = self.items
+        self.db.db.exists.side_effect = lambda dt, name: name in ("ITEM-1", "Products")
+        self.db.db.get_value.return_value = None
+        self.created = []
+        self.db.new_doc.side_effect = lambda doctype: self.created.append(FakeDoc()) or self.created[-1]
+        self.written = []
+        self.api.update_variant = lambda *a, **kw: self.written.append((a, kw)) or {}
+
+    def test_classify_statuses_and_diff(self):
+        rows, mapped = self.api.classify(self.products, self.items)
+        self.assertEqual([row["status"] for row in rows], ["mapped", "empty_sku"])
+        self.assertEqual(rows[0]["diff"], [])
+        self.assertEqual(rows[1]["suggested_sku"], "GLOW-COMBO-BLUE")
+        self.assertEqual(mapped, {"ITEM-1"})
+        changed = [product_row(item_name="Old Name", standard_rate=999)]
+        rows, _ = self.api.classify(self.products, changed)
+        self.assertEqual(rows[0]["diff"], ["name", "price"])
+        duplicate = [normalize_product(dict(
+            RAW_PRODUCT, variants=[dict(RAW_PRODUCT["variants"][0]),
+                                   dict(RAW_PRODUCT["variants"][0], id=558)]))]
+        rows, _ = self.api.classify(duplicate, [])
+        self.assertEqual([row["status"] for row in rows],
+                         ["duplicate_sku", "duplicate_sku"])
+        missing = [normalize_product(dict(
+            RAW_PRODUCT, variants=[dict(RAW_PRODUCT["variants"][0], sku="NEW-1")]))]
+        rows, _ = self.api.classify(missing, [])
+        self.assertEqual(rows[0]["status"], "missing_in_erp")
+
+    def test_list_includes_erp_only(self):
+        self.items.append(product_row(name="ERP-ONLY", item_name="Only Here"))
+        result = self.api.list_product_sync()
+        self.assertEqual(result["total_rows"], 2)
+        self.assertEqual([row["item_code"] for row in result["erp_only"]], ["ERP-ONLY"])
+
+    def test_create_missing_and_empty_sku_writeback(self):
+        self.products = [normalize_product(dict(RAW_PRODUCT, variants=[
+            dict(RAW_PRODUCT["variants"][0], sku="NEW-1"),
+            RAW_PRODUCT["variants"][1]]))]
+        results = self.api.create_items_from_shopify([
+            {"variant_id": "555"}, {"variant_id": "556", "sku": "GLOW-BLUE"}])
+        self.assertEqual([row["status"] for row in results], ["created", "created"])
+        self.assertEqual([doc.item_code for doc in self.created], ["NEW-1", "GLOW-BLUE"])
+        self.assertEqual(self.created[1].item_name, "Glow Combo (Blue)")
+        self.assertEqual(self.created[1].custom_ec_shopify_variant_id, "556")
+        self.assertEqual(self.written[0][1]["sku"], "GLOW-BLUE")
+        # Existing item is linked, never overwritten or recreated.
+        results = self.api.create_items_from_shopify([{"variant_id": "555", "sku": "OTHER-1"}])
+        self.assertEqual(results[0]["status"], "error")  # SKU rename is rejected
+
+    def test_create_writeback_failure_creates_nothing(self):
+        def reject(*a, **kw):
+            raise ValueError("Shopify rejected the request (HTTP 403).")
+        self.api.update_variant = reject
+        results = self.api.create_items_from_shopify(
+            [{"variant_id": "556", "sku": "GLOW-BLUE"}])
+        self.assertEqual(results[0]["status"], "error")
+        self.assertIn("write_products", results[0]["error"])
+        self.assertEqual(self.created, [])
+
+    def test_create_missing_item_group(self):
+        self.cfg.default_item_group = None
+        self.db.db.exists.side_effect = lambda dt, name: False
+        with self.assertRaisesRegex(ValueError, "Default Item Group"):
+            self.api.create_items_from_shopify([{"variant_id": "556", "sku": "X-1"}])
+
+    def _item_doc(self, **values):
+        doc = FakeDoc(values.pop("name", "ITEM-1"))
+        doc.update(dict(item_name="Glow Combo (Red)", standard_rate=1199,
+                        custom_ec_shopify_product_id=None,
+                        custom_ec_shopify_variant_id=None,
+                        check_permission=MagicMock()))
+        doc.update(values)
+        doc.saved = False
+        doc.save = lambda: setattr(doc, "saved", True)
+        return doc
+
+    def test_push_create_update_and_adopt(self):
+        doc = self._item_doc(name="NEW-9", item_name="New Thing", standard_rate=500)
+        self.db.get_doc.return_value = doc
+        self.products = []
+        self.api.create_product = lambda *a, **kw: normalize_product(RAW_PRODUCT)
+        results = self.api.push_items_to_shopify(["NEW-9"])
+        self.assertEqual(results[0]["status"], "created_draft")
+        self.assertEqual(doc.custom_ec_shopify_variant_id, "555")
+        self.assertTrue(doc.saved)
+        # Linked item updates variant and single-variant title.
+        self.products = [normalize_product(dict(
+            RAW_PRODUCT, variants=[RAW_PRODUCT["variants"][0]]))]
+        doc.custom_ec_shopify_variant_id = "555"
+        titles = []
+        self.api.update_product = lambda *a, **kw: titles.append(kw["title"])
+        results = self.api.push_items_to_shopify(["NEW-9"])
+        self.assertEqual(results[0]["status"], "updated")
+        self.assertEqual(titles, ["New Thing"])
+        # Unlinked item whose SKU already exists in Shopify adopts it.
+        doc2 = self._item_doc(name="ITEM-1")
+        self.db.get_doc.return_value = doc2
+        results = self.api.push_items_to_shopify(["ITEM-1"])
+        self.assertEqual(results[0]["status"], "linked_existing")
+        self.assertEqual(doc2.custom_ec_shopify_variant_id, "555")
+
+    def test_update_items_from_shopify(self):
+        doc = self._item_doc(item_name="Old", standard_rate=1)
+        self.db.get_doc.return_value = doc
+        self.db.db.get_value.return_value = "ITEM-1"
+        results = self.api.update_items_from_shopify(["555"])
+        self.assertEqual(results[0]["status"], "updated")
+        self.assertEqual(doc.item_name, "Glow Combo (Red)")
+        self.assertEqual(doc.standard_rate, 1199.0)
+        self.assertTrue(doc.saved)
 
 
 if __name__ == "__main__":

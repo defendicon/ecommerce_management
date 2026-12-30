@@ -9,8 +9,8 @@ def install():
         frappe.qb.update(table).set(table.courier, "PostEx").where(
             table.courier.isnull() | (table.courier == "")).run()
 
-    def custom_fields(specs):
-        fields, previous = [], "customer"
+    def custom_fields(specs, first="customer"):
+        fields, previous = [], first
         for key, label, kind in specs:
             name = "custom_ec_" + key
             field = dict(fieldname=name, label=label, fieldtype=kind, insert_after=previous,
@@ -19,6 +19,9 @@ def install():
                 field["options"] = "\nCredit\nPaid at booking\nAlready Accounted"
             if key in ("cn", "fee", "terms"):
                 field["allow_on_submit"] = 1
+            if key in ("shopify_product_id", "shopify_variant_id"):
+                # Written by product sync only; identity stays the SKU.
+                field["read_only"] = 1
             fields.append(field)
             previous = name
         return fields
@@ -41,6 +44,10 @@ def install():
             ("address", "Online Address", "Small Text"),
             ("cn", "Courier Tracking Number", "Data"),
         ]),
+        "Item": custom_fields([
+            ("shopify_product_id", "Shopify Product ID", "Data"),
+            ("shopify_variant_id", "Shopify Variant ID", "Data"),
+        ], first="item_name"),
     }, update=True)
 
 
@@ -53,7 +60,8 @@ def preflight():
             frappe.throw(f"Existing DocType {name}. Review before installing.")
     for doctype, keys in (("Sales Invoice", ("order", "buyer", "phone", "address", "cn", "fee", "terms")),
                           ("Sales Order", ("shopify_order_id", "shopify_order_name", "buyer",
-                                           "phone", "address", "cn"))):
+                                           "phone", "address", "cn")),
+                          ("Item", ("shopify_product_id", "shopify_variant_id"))):
         meta = frappe.get_meta(doctype)
         for key in keys:
             if meta.has_field("custom_ec_" + key):
@@ -78,9 +86,14 @@ def verify_install():
     for key in ("shopify_order_id", "shopify_order_name", "buyer", "phone", "address", "cn"):
         if not order_meta.has_field("custom_ec_" + key):
             raise RuntimeError("Missing Sales Order field " + key + "; run bench migrate")
+    item_meta = frappe.get_meta("Item")
+    for key in ("shopify_product_id", "shopify_variant_id"):
+        if not item_meta.has_field("custom_ec_" + key):
+            raise RuntimeError("Missing Item field " + key + "; run bench migrate")
     for field in ("shopify_store_url", "shopify_client_id", "shopify_client_secret",
                   "shopify_access_token", "shopify_api_version",
-                  "shipping_item", "fallback_item", "invoice_on_dispatch",
+                  "shipping_item", "fallback_item", "default_item_group",
+                  "invoice_on_dispatch",
                   "rounding_tolerance", "rounding_account", "dispatch_warehouse"):
         if not frappe.get_meta("EC Settings").has_field(field):
             raise RuntimeError("Reload EC Settings: missing " + field)

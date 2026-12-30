@@ -121,6 +121,13 @@
       "description": "Optional item used when a Shopify SKU has no matching Item code. Leave empty to stop the import and name the SKU."
     },
     {
+      "fieldname": "default_item_group",
+      "label": "Default Item Group",
+      "fieldtype": "Link",
+      "options": "Item Group",
+      "description": "Item group for ERP Items created by Shopify product sync. Leave empty to use the Products group if it exists."
+    },
+    {
       "fieldname": "invoice_on_dispatch",
       "label": "Create Sales Invoice on Dispatch",
       "fieldtype": "Check",
@@ -185,6 +192,7 @@
     "shopify_api_version",
     "shipping_item",
     "fallback_item",
+    "default_item_group",
     "invoice_on_dispatch",
     "rounding_tolerance",
     "rounding_account",

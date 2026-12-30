@@ -73,13 +73,23 @@ def list_shopify_orders(limit=50):
 
 
 def _item_code(cfg, order, line):
+    # Identity is the SKU: Shopify variant SKU == ERP Item code. Older
+    # orders may still carry an empty SKU from before product sync wrote
+    # one back, so fall back to the linked Shopify variant ID next.
     sku = line["sku"]
     if sku and frappe.db.exists("Item", sku):
         return sku
+    variant_id = line.get("variant_id")
+    if variant_id:
+        linked = frappe.db.get_value(
+            "Item", {"custom_ec_shopify_variant_id": variant_id}, "name")
+        if linked:
+            return linked
     if cfg.get("fallback_item"):
         return cfg.fallback_item
     frappe.throw(f"Order {order['name']}: no Item with code {sku or '(empty SKU)'} "
-                 f"for {line['title']}. Create the item or set a fallback item in EC Settings.")
+                 f"for {line['title']}. Run Shopify Products sync on the Item list, "
+                 "create the item, or set a fallback item in EC Settings.")
 
 
 def _order_doc(cfg, order):

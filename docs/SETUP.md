@@ -1,7 +1,8 @@
 # Ecommerce Management — Full Setup Guide
 
 This guide takes a fresh ERPNext v16 site from installing the app to the
-complete daily flow: Shopify order → WhatsApp confirmation → Sales Order →
+complete daily flow: product sync by SKU → Shopify order → WhatsApp
+confirmation → Sales Order →
 dispatch (Delivery Note + invoice + courier CN) → PostEx booking file →
 weekly COD payout voucher with automatic cutting.
 
@@ -42,7 +43,7 @@ Create these in ERPNext before configuring the app:
 | --- | --- |
 | Company (PKR) | The app supports one PKR company per site configuration. |
 | Customer for Shopify orders | All imported orders are booked against this single customer; the real buyer name/phone/address are stored on custom fields. |
-| Items with SKUs matching Shopify | Order lines map by Shopify SKU → ERP Item code. A missing SKU stops the import and names the SKU. |
+| Items / product sync | The SKU is the shared identity: Shopify variant SKU = ERP Item code. You do not have to type products twice — section 5 syncs them. Order lines map by SKU, then by linked Shopify variant ID. |
 | Shipping item (non-stock/service) | Shopify shipping charges are added as a line with this item. |
 | Fallback item (optional, non-stock) | Used for order lines whose SKU has no ERP Item. Leave empty if you prefer the import to stop and tell you the missing SKU. |
 | Dispatch warehouse | Stock leaves from here on the Delivery Note. |
@@ -72,9 +73,12 @@ Ecommerce Management exchanges them for a short-lived access token
    - Keep the default **App URL** (the app has no Shopify-side screen;
      opening it in Shopify admin shows a placeholder page — that is normal).
    - In **Scopes**, add:
-     `read_orders,read_all_orders,read_customers,read_products`
+     `read_orders,read_all_orders,read_customers,read_products,write_products`
      (`read_orders` alone covers only the last 60 days;
-     `read_all_orders` is needed for older orders.)
+     `read_all_orders` is needed for older orders. `write_products` is
+     required only to write SKUs back to Shopify and push ERP items to
+     Shopify; the read-only order flow works without it, but product sync
+     is incomplete without it — add it now to avoid a second release.)
    - Choose **Release**.
 5. Choose **Install app**, select your store, and approve the permissions.
    Releasing a new version later does **not** grant new scopes to an
@@ -122,6 +126,8 @@ Open **EC Settings** in ERPNext and fill in:
 - **Shopify Access Token (Legacy)**: leave empty for Dev Dashboard apps.
 - **Shopify API Version**: `2025-01` unless you have a reason to change it.
 - **Shipping Item** and optional **Fallback Item**: from section 2.
+- **Default Item Group**: group for ERP Items created by product sync
+  (section 5). Leave empty to use the `Products` group if it exists.
 - **Create Sales Invoice on Dispatch**: on (default) creates and submits
   the invoice at dispatch; off creates a draft invoice that must be
   submitted before settlement.
@@ -133,9 +139,64 @@ Save. Also open **EC Courier → PostEx** and confirm the withholding rates
 (WH Income Tax 2%, WH Sales Tax 2% by default — verify against your own
 payout vouchers) and any courier-specific accounts.
 
-## 5. Daily flow
+## 5. Product sync by SKU (do this before importing orders)
 
-### 5.1 Import confirmed Shopify orders
+**Mapping principle: the SKU is the shared identity.** A Shopify variant
+SKU equals the ERP Item code. Product names and prices sync in whichever
+direction you run; identity never depends on the title, so renaming a
+product on either side never breaks the mapping. Each ERP Item also stores
+its Shopify product/variant IDs (read-only custom fields written by sync),
+which lets older orders import even if they still carry an empty SKU from
+before sync wrote one back.
+
+Open the **Item** list and choose **Shopify Products**. The dialog is a
+preview: nothing changes until you tick rows and run an action, only
+selected rows change, and nothing is ever deleted on either side. Each
+Shopify variant is classified:
+
+| Status | Meaning | Action |
+| --- | --- | --- |
+| Mapped | SKU matches an ERP Item code, or the variant ID is linked. Name/price differences are flagged. | Optionally update ERP from Shopify, or push ERP name/price to Shopify. |
+| Missing in ERP | SKU exists in Shopify, no ERP Item with that code. | Tick and **Create selected in ERP**. |
+| Empty SKU | The Shopify variant has no SKU, so orders for it cannot import by SKU. A suggested SKU (from the title) is prefilled and editable. | Confirm/edit the SKU, tick, **Create selected in ERP**. The SKU is written back to Shopify first, then the ERP Item is created with that code. |
+| Duplicate SKU | The same SKU is on more than one Shopify variant. | Fix the SKUs in Shopify admin, then Refresh. Sync will not guess. |
+| Conflict | Variant is linked to one Item but its SKU matches another. | Resolve manually; sync will not guess. |
+
+Below the Shopify table, **ERP items not on Shopify** lists stock items
+with no mapping. Tick and **Push selected to Shopify (draft)** to create
+them in Shopify as draft products (variant SKU = Item code, price =
+Standard Rate); activate them in Shopify admin when ready. Pushing an
+already-mapped item updates its Shopify variant SKU/price and, for
+single-variant products, the title. If an unlinked Item's SKU already
+exists in Shopify, push adopts and links that variant instead of creating
+a duplicate.
+
+Rules and limits:
+
+- **Writing to Shopify needs the `write_products` scope** (SKU write-back
+  and pushing ERP items). If you add it later: add the scope in the Dev
+  Dashboard, **Release** a new app version, then **Install app** again and
+  re-approve the permissions on the store. Until then, write actions fail
+  with HTTP 403 and no ERP item is created for an empty-SKU row, so fixing
+  the scope and retrying is clean.
+- Creating ERP items needs a **Default Item Group** in EC Settings (or an
+  existing `Products` group). Created items are stock items with
+  Standard Rate from the Shopify price. Existing items are linked, never
+  overwritten; use **Update ERP name/price from Shopify** explicitly if
+  you want Shopify to win.
+- Name/price conflicts are never auto-resolved: the preview flags the
+  difference and you choose the direction per selected row.
+- **Inventory quantities are not synced yet.** Shopify inventory is shown
+  for reference only; ERP stock moves through Delivery Notes and returns.
+- The dialog loads up to 1,000 Shopify products (250 per page) and shows
+  at most 500 variant rows; run sync in batches for larger catalogues.
+- After sync, order import maps each line by SKU → Item code, then by
+  linked Shopify variant ID, then the optional fallback item, and only
+  then stops with a clear error.
+
+## 6. Daily flow
+
+### 6.1 Import confirmed Shopify orders
 
 1. Open the **Sales Order** list and choose **Shopify Orders**.
 2. The dialog lists open, unfulfilled orders, newest first, with buyer,
@@ -149,7 +210,7 @@ payout vouchers) and any courier-specific accounts.
    ERP total differs from the Shopify total by more than PKR 1, the import
    is rejected so tax/discount setup mistakes surface early.
 
-### 5.2 Dispatch
+### 6.2 Dispatch
 
 1. Open the submitted Sales Order and choose **Dispatch Order**.
 2. Enter the courier, the **PostEx slip/CN number**, dispatch date,
@@ -163,7 +224,7 @@ payout vouchers) and any courier-specific accounts.
 The older manual flow still works: submit a Sales Invoice yourself and use
 **Book Shipment** on it.
 
-### 5.3 PostEx booking file
+### 6.3 PostEx booking file
 
 1. When PostEx sends the booking-detail Excel file, save it as an
    **EC Booking Review** (private file; never commit statements or customer
@@ -176,7 +237,7 @@ The older manual flow still works: submit a Sales Invoice yourself and use
    delivered, unsettled, positive-COD collections. Unmatched or mismatched
    rows are listed as exceptions instead of being included silently.
 
-### 5.4 Weekly COD payout voucher
+### 6.4 Weekly COD payout voucher
 
 PostEx pays roughly weekly against a **COD Cash Payment Voucher**: a list
 of delivered CNs with gross COD, less WH Income Tax and WH Sales Tax
@@ -207,7 +268,7 @@ Worked example (real voucher shape): gross PKR 17,992, withholding
 359.84 + 359.84, lump cutting 3,800, expected 13,472.32, cash received
 13,470 — posts with PKR 2.32 rounding.
 
-### 5.5 Returns
+### 6.5 Returns
 
 A courier return status alone does not restore stock. Inspect the physical
 parcel, record condition notes and receipt on the EC Shipment, then use
@@ -215,7 +276,7 @@ parcel, record condition notes and receipt on the EC Shipment, then use
 credit before submitting. Return-parcel delivery charges remain payable
 and are cut from a later payout like other credit charges.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
@@ -223,14 +284,16 @@ and are cut from a later payout like other credit charges.
 | HTTP 403 *"not approved to access REST endpoints with protected customer data"* | Complete step 3.6 (protected customer data: Name, Email, Phone, Address). |
 | HTTP 403 *"requires merchant approval for read_orders scope"* | The scope is missing from the released version or the store has not approved it. Add scopes, release a new version, then install/approve again on the store. |
 | Shopify rejected the app credentials (HTTP 401/403 on token exchange) | Wrong Client ID/secret, wrong store URL (use the `*.myshopify.com` host), or the app is not installed on that store. The app and store must be in the same Shopify organization for the client-credentials grant. |
-| Import stops naming a SKU | Create an ERP Item with that exact SKU as Item code, or set a fallback item in EC Settings. |
+| Import stops naming a SKU / `(empty SKU)` | Run **Shopify Products** sync from the Item list (section 5): create the ERP Item, confirm a SKU for empty-SKU variants so it is written back to Shopify, or set a fallback item in EC Settings. Older orders with an empty SKU still import once the variant is linked. |
+| Product sync: Duplicate SKU / Conflict | The same SKU is on multiple Shopify variants, or a variant is linked to a different Item than its SKU matches. Fix SKUs/links manually; sync never guesses identity. |
+| HTTP 403 on SKU write-back or pushing items | The app lacks `write_products`, or the store has not approved it. Add the scope in the Dev Dashboard, release a new version, install/approve again on the store, then retry. |
 | Import rejected: total differs by more than PKR 1 | Check ERP tax templates, discounts and shipping item setup against the Shopify order total. |
 | Orders dialog is empty | Only open, unfulfilled orders are listed, newest first, capped at 50. Fulfilled/cancelled orders do not appear. Without `read_all_orders`, orders older than 60 days are invisible. |
 | Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
 
-## 7. Safety rules
+## 8. Safety rules
 
 - Keep customer statements, payout vouchers, credentials and site
   configurations out of version control. The repository `.gitignore`
