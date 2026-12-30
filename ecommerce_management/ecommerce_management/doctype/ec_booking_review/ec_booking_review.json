@@ -48,6 +48,38 @@
       "label": "Exceptions",
       "fieldtype": "Long Text",
       "read_only": 1
+    },
+    {
+      "fieldtype": "Section Break",
+      "fieldname": "clearance_section",
+      "label": "Historical Clearance",
+      "collapsible": 1,
+      "description": "Slip-based clearance of past parcels and the cutover summary. Filled by the Historical Clearance tool; re-running it updates these fields."
+    },
+    {
+      "fieldname": "cutover_date",
+      "label": "Cutover Date",
+      "fieldtype": "Date",
+      "read_only": 1,
+      "description": "Parcels booked after this date belong to the new process."
+    },
+    {
+      "fieldname": "clearance_run_on",
+      "label": "Clearance Run On",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "cleared_cns",
+      "label": "Cleared CNs From Slips",
+      "fieldtype": "Long Text",
+      "read_only": 1
+    },
+    {
+      "fieldname": "clearance_summary",
+      "label": "Clearance Summary (JSON)",
+      "fieldtype": "Long Text",
+      "read_only": 1
     }
   ],
   "permissions": [
@@ -79,6 +111,11 @@
     "parcel_review",
     "snapshot_section",
     "summary",
-    "exceptions"
+    "exceptions",
+    "clearance_section",
+    "cutover_date",
+    "clearance_run_on",
+    "cleared_cns",
+    "clearance_summary"
   ]
 }

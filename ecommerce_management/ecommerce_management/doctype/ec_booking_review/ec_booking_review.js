@@ -323,6 +323,10 @@ frappe.ui.form.on("EC Booking Review", {
                 box.find("button").on("click",()=>box.find("input").prop("checked",false).slice(0,50).prop("checked",true));
                 dialog.show();
             });
+            frm.add_custom_button(__("Historical Clearance"), () => {
+                if (frm.is_dirty()) return frappe.msgprint(__("Save the review first."));
+                openHistoricalClearance(frm);
+            });
         }
 
         frm.add_custom_button(__("Compare Historical Invoices"), () => {
@@ -382,3 +386,109 @@ frappe.ui.form.on("EC Booking Review", {
         });
     }
 });
+
+function openHistoricalClearance(frm) {
+    const review = frm.doc.name;
+    const esc = x => frappe.utils.escape_html(String(x ?? ""));
+    const money = x => "PKR " + Number(x || 0).toLocaleString("en-US",
+        {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    let lastArgs = null, lastCsv = "";
+    const dialog = new frappe.ui.Dialog({
+        title: __("Historical Clearance — past parcels and cutover"),
+        size: "extra-large",
+        fields: [
+            {fieldname: "intro", fieldtype: "HTML", options:
+                "<p>" + __("Paste the CNs from your payout slips. Every parcel in this file is " +
+                "classified as cleared or still open, so the past can be closed and new " +
+                "orders start clean from the cutover date. Nothing is posted to accounts " +
+                "or stock.") + "</p>"},
+            {fieldname: "cutover_date", label: __("Cutover date"), fieldtype: "Date",
+                default: frm.doc.cutover_date || frappe.datetime.get_today(),
+                description: __("Parcels booked after this date belong to the new process.")},
+            {fieldname: "cleared_cns", label: __("Cleared CNs from payout slips"),
+                fieldtype: "Long Text", default: frm.doc.cleared_cns || "",
+                description: __("One full CN per line. Commas and spaces also work. " +
+                    "A listed CN means the courier paid that parcel; its delivery " +
+                    "charges count as cleared too.")},
+            {fieldname: "results", fieldtype: "HTML"}
+        ],
+        primary_action_label: __("Run clearance"),
+        async primary_action(values) {
+            if (frm.doc.name !== review || frm.is_dirty()) {
+                return frappe.msgprint(__("Save and reopen the review."));
+            }
+            lastArgs = {review, cleared_cns: values.cleared_cns || "",
+                        cutover_date: values.cutover_date || ""};
+            const {message: result} = await frappe.call({
+                method: "ecommerce_management.clearance.run_clearance",
+                args: lastArgs, freeze: true
+            });
+            lastCsv = result.csv || "";
+            render(result);
+        }
+    });
+    const box = dialog.fields_dict.results.$wrapper;
+    function render(result) {
+        const totals = result.totals || {};
+        const classRows = Object.keys(result.labels || {}).map(klass =>
+            "<tr><td>" + esc(result.labels[klass]) + "</td><td class='text-right'>" +
+            esc(result.counts[klass] || 0) + "</td></tr>").join("");
+        const totalRows = [
+            [__("COD cleared on slips"), totals.cod_cleared],
+            [__("COD still to receive (delivered, not cleared)"), totals.cod_open],
+            [__("Delivery charges, total"), totals.charges_total],
+            [__("Delivery charges cleared"), totals.charges_cleared],
+            [__("Delivery charges still open"), totals.charges_open],
+            [__("Return charges still open"), totals.return_charges_open]
+        ].concat(totals.withholding_income_estimate ?
+            [[__("Withholding estimate on cleared COD (income, info only)"),
+              totals.withholding_income_estimate],
+             [__("Withholding estimate on cleared COD (sales, info only)"),
+              totals.withholding_sales_estimate]] : [])
+            .map(([label, value]) => "<tr><td>" + esc(label) +
+                "</td><td class='text-right'>" + esc(money(value)) + "</td></tr>").join("");
+        const openList = (title, cns) => cns && cns.length ?
+            "<p><b>" + esc(title) + " (" + cns.length + "):</b><br>" +
+            cns.map(esc).join(", ") + "</p>" : "";
+        box.html(
+            "<div style='display:flex;gap:16px;flex-wrap:wrap'>" +
+            "<div style='flex:1 1 300px'><h5>" + __("Parcels by class") + "</h5>" +
+            "<table class='table table-bordered'><tbody>" + classRows + "</tbody></table></div>" +
+            "<div style='flex:1 1 300px'><h5>" + __("Open balances for cutover") + "</h5>" +
+            "<table class='table table-bordered'><tbody>" + totalRows + "</tbody></table></div></div>" +
+            openList(__("Delivered, COD not yet cleared"), result.open_cns?.delivered_not_cleared) +
+            openList(__("Returns, charges still open"), result.open_cns?.return_charges_open) +
+            openList(__("Slip CNs not in this file"), result.unknown_cleared_cns) +
+            "<p class='text-muted'>" + __("Summary saved on this review. Re-running updates it. " +
+                "Parcels without an ERP invoice are recorded in this result and the CSV only — " +
+                "no ERP document is created for them.") + "</p>" +
+            "<button type='button' class='btn btn-default btn-sm ec-clearance-csv'>" +
+            __("Download CSV") + "</button> " +
+            "<button type='button' class='btn btn-primary btn-sm ec-clearance-archive'>" +
+            __("Archive cleared parcels") + "</button>");
+        box.find(".ec-clearance-csv").on("click", () => {
+            const url = URL.createObjectURL(new Blob([lastCsv], {type: "text/csv"}));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "historical-clearance-" + review + ".csv";
+            link.click();
+            URL.revokeObjectURL(url);
+        });
+        box.find(".ec-clearance-archive").on("click", () => {
+            frappe.confirm(__("Archive cleared delivered parcels as locked historical " +
+                "shipments? Only parcels with a matched, fully paid invoice are archived. " +
+                "Parcels without an invoice stay in the clearance result only. " +
+                "No accounting, stock or settlement effect. Safe to re-run."), async () => {
+                const {message: outcome} = await frappe.call({
+                    method: "ecommerce_management.clearance.archive_cleared",
+                    args: lastArgs, freeze: true
+                });
+                const lines = Object.entries(outcome.counts || {})
+                    .map(([key, n]) => esc(key) + ": " + esc(n)).join("<br>");
+                frappe.msgprint(__("Archive finished.") + "<br>" + lines);
+                frm.reload_doc();
+            });
+        });
+    }
+    dialog.show();
+}

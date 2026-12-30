@@ -451,7 +451,56 @@ parcel, record condition notes and receipt on the EC Shipment, then use
 credit before submitting. Return-parcel delivery charges remain payable
 and are cut from a later payout like other credit charges.
 
-## 8. Troubleshooting
+## 8. Cleaning up past parcels (historical clearance and cutover)
+
+Use this once, when past parcels were handled manually — some ERP
+entries missing, some orders entered as walk-in or under another name —
+and the payout slips are the only proof of what the courier has already
+paid. The goal is a short, explicit open list and a clean start, not
+recreating history.
+
+1. Gather every payout slip / COD cash payment voucher you still have
+   for the period covered by the booking file.
+2. Open the **EC Booking Review** for that file and choose
+   **Historical Clearance**.
+3. Set the **cutover date**: parcels booked after it belong to the new
+   process. Paste the CNs from the slips, one full CN per line (commas
+   and spaces also work), and choose **Run clearance**.
+4. Every parcel in the file is classified:
+   - **Delivered and cleared on a slip** — COD received; its delivery
+     charges also count as cleared.
+   - **Delivered, COD not yet cleared** — money still to receive.
+   - **Delivered with zero COD** — nothing to collect; charges may
+     still be open unless the CN is on a slip.
+   - **Return, charges cleared / still open** — return charges are
+     payable and are normally cut from a later payout.
+   - **In transit or other status** — not final yet.
+   The dialog shows counts, COD cleared/open, delivery charges
+   total/cleared/open, return charges open, a withholding estimate on
+   cleared COD (information only), the open CN lists, and any slip CNs
+   that are not in this file. The summary, cutover date and pasted CNs
+   are saved on the review; re-running updates them.
+5. **Download CSV** for a CN-level record (no buyer names or phone
+   numbers) to verify against the slips with your accountant.
+6. **Archive cleared parcels** writes locked historical shipment
+   records only for cleared delivered parcels whose matched invoice
+   (under the configured Shopify customer) is already fully paid and
+   equals the COD. Parcels without an invoice, with an open invoice,
+   or entered under another customer are reported and left untouched —
+   they stay in the clearance result and CSV only. Archiving has no
+   accounting, stock or settlement effect, historical shipments are
+   excluded from settlement and cutting, and it is safe to re-run.
+7. Treat the open lists as opening balances to verify manually:
+   delivered-not-cleared COD is receivable from the courier, open
+   delivery and return charges are payable to the courier. Agree them
+   with the next payout voucher before posting anything for the past.
+8. From the cutover date, every Shopify order goes through the new
+   flow only: Shopify Orders dialog, WhatsApp confirmation, import as
+   Sales Order, Dispatch Order with the slip CN. Do not enter Shopify
+   orders as walk-in or under another name any more, and do not
+   recreate missing past entries — the clearance CSV is their record.
+
+## 9. Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
@@ -471,11 +520,14 @@ and are cut from a later payout like other credit charges.
 | Combo imports as one line, gifts missing | Create/enable an **EC Product Bundle** recipe on the Shopify combo SKU (section 6) — no ERP combo Item is needed — with exactly one main component and gifts ticked. Check the recipe SKU matches the order line SKU, or set its Shopify Variant ID. |
 | Bundle will not save: exactly one main | Tick **Free Gift** on every component except the main product, which carries the full line price. |
 | Cancelled order: invoice/delivery note will not delete, EC Shipment has no Delete button | The EC Shipment linked to them blocks deletion, and older versions gave no role delete permission on EC Shipment. Update the branch, run `bench --site <site> migrate` (applies the Accounts Manager / System Manager delete permission), clear cache and restart, hard-refresh the browser, then cancel Sales Invoice → Delivery Note → Sales Order (the unsettled shipment deletes itself), or open the EC Shipment and use **Cancel / Delete Shipment**. Settled/delivered shipments refuse with a message naming them — cancel the EC Settlement first. |
+| Historical Clearance: slip CNs not in this file | Those CNs were paid on a slip but are not in the uploaded booking file — usually a different period. Upload the booking file covering those dates, or keep them on the slip list for the next file. |
+| Historical Clearance: parcel skipped when archiving | Only cleared delivered parcels with a matched, fully paid invoice under the configured Shopify customer are archived. Missing, open, amount-mismatched or other-customer invoices are reported per parcel and left untouched; they remain in the clearance result and CSV. |
+| Historical Clearance button or fields missing | Update the branch, run `bench --site <site> migrate` (adds the clearance fields), clear cache, restart, then hard-refresh the browser (**Ctrl+Shift+R**). |
 | Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
 
-## 9. Safety rules
+## 10. Safety rules
 
 - Keep customer statements, payout vouchers, credentials and site
   configurations out of version control. The repository `.gitignore`
