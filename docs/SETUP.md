@@ -211,9 +211,56 @@ Rules and limits:
   linked Shopify variant ID, then the optional fallback item, and only
   then stops with a clear error.
 
-## 6. Daily flow
+## 6. Gift bundles (free items with a combo)
 
-### 6.1 Import confirmed Shopify orders
+Shopify combos often include free gifts — for example a facial scrub with
+a free bleach cream and hair-removal sachets, sold as one Shopify line.
+Without a recipe, ERP would deduct stock for the combo item only and
+packing staff would not see the gifts. An **EC Product Bundle** recipe
+fixes that: on order import the combo line expands into component lines.
+
+- The single **main** component carries the **full Shopify line price**.
+- Every **gift** component imports at **price 0**, with description
+  *Free gift with …*, so the Sales Order / invoice / COD total still
+  equals the Shopify total exactly.
+- Quantities are recipe qty × ordered qty, and the Delivery Note deducts
+  stock for the main item **and** every gift.
+
+Set up a recipe:
+
+1. Make sure the combo item and every component exist as ERP Items
+   (product sync, section 5, creates them by SKU). Make the **combo
+   (parent) item non-stock** — untick *Maintain Stock* — because its
+   stock is never deducted; the components must be stock items. Product
+   sync creates stock items, so untick it for combos after syncing. The
+   app never changes existing items for you.
+2. Open **Product Bundles** in the Ecommerce Management workspace (or the
+   combo Item → **Ecommerce → Bundle Recipe**), create a bundle for the
+   combo item, and add components. Example for *Scrub + FREE bleach +
+   sachets*: main = Scrub × 1 (Free Gift unticked), gifts = Bleach
+   Cream × 1 and Hair Removal Sachet × 2 (Free Gift ticked).
+3. Save. Validation requires exactly one main component, quantities above
+   zero, no duplicate components, and no nested bundles (a component
+   cannot have its own bundle — list its parts directly). Untick
+   **Enabled** to stop expansion without deleting the recipe.
+
+Notes:
+
+- The price rule is unchanged: the Shopify online price appears only on
+  the imported order/invoice main line and is never saved to any Item.
+- Dispatch needs no extra step: the Delivery Note and invoice carry the
+  expanded lines, gift lines at zero, and the invoice total (main +
+  shipping) is the COD amount.
+- Returns: gift lines return at zero value with the main item; check the
+  physical parcel contents against the component lines.
+- If a combo imports as one line, check the bundle is **Enabled** and its
+  combo item matches the item the order line resolved to (SKU or linked
+  variant).
+
+
+## 7. Daily flow
+
+### 7.1 Import confirmed Shopify orders
 
 1. Open the **Sales Order** list and choose **Shopify Orders**.
 2. The dialog lists open, unfulfilled orders, newest first, with buyer,
@@ -229,7 +276,7 @@ Rules and limits:
    ERP total differs from the Shopify total by more than PKR 1, the import
    is rejected so tax/discount setup mistakes surface early.
 
-### 6.2 Dispatch
+### 7.2 Dispatch
 
 1. Open the submitted Sales Order and choose **Dispatch Order**.
 2. Enter the courier, the **PostEx slip/CN number**, dispatch date,
@@ -243,7 +290,7 @@ Rules and limits:
 The older manual flow still works: submit a Sales Invoice yourself and use
 **Book Shipment** on it.
 
-### 6.3 PostEx booking file
+### 7.3 PostEx booking file
 
 1. When PostEx sends the booking-detail Excel file, save it as an
    **EC Booking Review** (private file; never commit statements or customer
@@ -256,7 +303,7 @@ The older manual flow still works: submit a Sales Invoice yourself and use
    delivered, unsettled, positive-COD collections. Unmatched or mismatched
    rows are listed as exceptions instead of being included silently.
 
-### 6.4 Weekly COD payout voucher
+### 7.4 Weekly COD payout voucher
 
 PostEx pays roughly weekly against a **COD Cash Payment Voucher**: a list
 of delivered CNs with gross COD, less WH Income Tax and WH Sales Tax
@@ -287,7 +334,7 @@ Worked example (real voucher shape): gross PKR 17,992, withholding
 359.84 + 359.84, lump cutting 3,800, expected 13,472.32, cash received
 13,470 — posts with PKR 2.32 rounding.
 
-### 6.5 Returns
+### 7.5 Returns
 
 A courier return status alone does not restore stock. Inspect the physical
 parcel, record condition notes and receipt on the EC Shipment, then use
@@ -295,7 +342,7 @@ parcel, record condition notes and receipt on the EC Shipment, then use
 credit before submitting. Return-parcel delivery charges remain payable
 and are cut from a later payout like other credit charges.
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
@@ -308,11 +355,13 @@ and are cut from a later payout like other credit charges.
 | HTTP 403 on SKU write-back or pushing items | The app lacks `write_products`, or the store has not approved it. Add the scope in the Dev Dashboard, release a new version, install/approve again on the store, then retry. |
 | Import rejected: total differs by more than PKR 1 | Check ERP tax templates, discounts and shipping item setup against the Shopify order total. |
 | Orders dialog is empty | Only open, unfulfilled orders are listed, newest first, capped at 50. Fulfilled/cancelled orders do not appear. Without `read_all_orders`, orders older than 60 days are invisible. |
+| Combo imports as one line, gifts missing | Create/enable an **EC Product Bundle** recipe for the combo item (section 6), with exactly one main component and gifts ticked. |
+| Bundle will not save: exactly one main | Tick **Free Gift** on every component except the main product, which carries the full line price. |
 | Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
 
-## 8. Safety rules
+## 9. Safety rules
 
 - Keep customer statements, payout vouchers, credentials and site
   configurations out of version control. The repository `.gitignore`

@@ -55,7 +55,8 @@ def preflight():
     import frappe
 
     for name in ("EC Courier", "EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
-                 "EC Cutting Line", "EC Booking Review"):
+                 "EC Cutting Line", "EC Booking Review", "EC Product Bundle",
+                 "EC Bundle Component"):
         if frappe.db.exists("DocType", name):
             frappe.throw(f"Existing DocType {name}. Review before installing.")
     for doctype, keys in (("Sales Invoice", ("order", "buyer", "phone", "address", "cn", "fee", "terms")),
@@ -75,7 +76,8 @@ def verify_install():
     import frappe
 
     for name in ("EC Courier", "EC Settings", "EC Shipment", "EC Settlement", "EC COD Line",
-                 "EC Cutting Line", "EC Booking Review"):
+                 "EC Cutting Line", "EC Booking Review", "EC Product Bundle",
+                 "EC Bundle Component"):
         if not frappe.get_meta(name).fields:
             raise RuntimeError(name)
     meta = frappe.get_meta("Sales Invoice")

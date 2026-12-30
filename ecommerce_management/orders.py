@@ -9,6 +9,7 @@ from decimal import Decimal
 import frappe
 from frappe.utils import add_days, nowdate
 
+from .bundles import expand
 from .shopify import access_token, fetch_order, fetch_orders
 
 
@@ -92,6 +93,15 @@ def _item_code(cfg, order, line):
                  "create the item, or set a fallback item in EC Settings.")
 
 
+def _bundle(item_code):
+    """Enabled gift-bundle recipe for a combo item, or None."""
+    name = frappe.db.get_value("EC Product Bundle",
+                               {"parent_item": item_code, "enabled": 1}, "name")
+    if not name:
+        return None
+    return frappe.get_doc("EC Product Bundle", name)
+
+
 def _order_doc(cfg, order):
     if order["currency"] and order["currency"] != "PKR":
         frappe.throw(f"Order {order['name']} is in {order['currency']}; only PKR is supported.")
@@ -102,13 +112,34 @@ def _order_doc(cfg, order):
         if net < 0:
             frappe.throw(f"Order {order['name']}: discount exceeds the line total.")
         rate = (net / line["quantity"]).quantize(Decimal(".01"))
-        computed += rate * line["quantity"]
-        item = dict(item_code=_item_code(cfg, order, line), qty=line["quantity"],
-                    rate=float(rate), delivery_date=delivery_date,
-                    description=line["title"] + (f" ({line['variant']})" if line["variant"] else ""))
-        if cfg.get("dispatch_warehouse"):
-            item["warehouse"] = cfg.dispatch_warehouse
-        items.append(item)
+        item_code = _item_code(cfg, order, line)
+        title = line["title"] + (f" ({line['variant']})" if line["variant"] else "")
+        bundle = _bundle(item_code)
+        if bundle is None:
+            computed += rate * line["quantity"]
+            rows = [(item_code, Decimal(str(line["quantity"])), rate, title)]
+        else:
+            # Combo with free gifts: the main component carries the full
+            # Shopify line amount, gifts import at 0, and stock leaves for
+            # every component on the Delivery Note. The combo item itself
+            # is not a Sales Order line.
+            rows = []
+            for comp_item, comp_qty, comp_amount, is_gift in expand(
+                    item_code, bundle.components, line["quantity"],
+                    rate * line["quantity"]):
+                comp_rate = ((comp_amount / comp_qty).quantize(Decimal(".01"))
+                             if comp_amount else Decimal(0))
+                computed += comp_rate * comp_qty
+                rows.append((comp_item, comp_qty, comp_rate,
+                             f"Free gift with {title}" if is_gift else title))
+        for code, qty, row_rate, description in rows:
+            item = dict(item_code=code,
+                        qty=float(qty) if qty != qty.to_integral_value() else int(qty),
+                        rate=float(row_rate), delivery_date=delivery_date,
+                        description=description)
+            if cfg.get("dispatch_warehouse"):
+                item["warehouse"] = cfg.dispatch_warehouse
+            items.append(item)
     if order["shipping"] > 0:
         if not cfg.get("shipping_item"):
             frappe.throw(f"Order {order['name']} has shipping charges. "

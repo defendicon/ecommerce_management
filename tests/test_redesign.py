@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock, patch
 
+from ecommerce_management.bundles import expand, validate_recipe
 from ecommerce_management.shopify import (TokenCache, create_product, exchange_token,
                                         fetch_order, fetch_orders, fetch_products,
                                         normalize_order, normalize_product,
@@ -279,6 +280,76 @@ class ShopifyImport(unittest.TestCase):
         self.assertTrue(rows[0]["already_imported"])
         self.assertEqual(rows[0]["sales_order"], "SO-1")
         self.assertEqual(rows[0]["total"], "1449.00")
+
+
+
+    def bundle_doc(self):
+        return NS(components=[NS(item="SCRUB", qty=1, is_gift=0),
+                              NS(item="BLEACH", qty=1, is_gift=1),
+                              NS(item="SACHET", qty=2, is_gift=1)])
+
+    def test_import_expands_combo_gifts_at_zero(self):
+        import copy
+        raw = copy.deepcopy(RAW_ORDER)
+        raw["line_items"][0].update(sku="COMBO", quantity=2, price="999.00",
+                                    title="Combo Offer")
+        raw["total_price"] = "2248.00"  # 2 x 999 + 250 shipping
+        self.api.fetch_order = lambda *a, **kw: normalize_order(raw)
+        self.db.db.exists.side_effect = lambda dt, name: name == "COMBO"
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw:
+            "COMBO" if dt == "EC Product Bundle" else None)
+        self.db.get_doc.return_value = self.bundle_doc()
+        self.api.import_shopify_orders(["111"])
+        self.assertEqual([(r.item_code, r.qty, r.rate) for r in self.doc.items],
+                         [("SCRUB", 2, 999.0), ("BLEACH", 2, 0.0),
+                          ("SACHET", 4, 0.0), ("SHIP", 1, 250.0)])
+        # COD total still equals the Shopify total.
+        self.assertEqual(sum(r.qty * r.rate for r in self.doc.items), 2248.0)
+        self.assertIn("Free gift with Combo Offer", self.doc.items[1].description)
+        self.assertEqual(self.doc.items[1].delivery_date,
+                         self.doc.items[0].delivery_date)
+        self.assertEqual(self.doc.items[1].warehouse, "Main")
+
+    def test_disabled_bundle_ignored(self):
+        # _bundle only returns enabled recipes; a disabled bundle means the
+        # combo imports as a single line, exactly as before bundles existed.
+        self.db.db.get_value.side_effect = (
+            lambda dt, filters, field=None, **kw: None)
+        self.api.import_shopify_orders(["111"])
+        self.assertEqual([(r.item_code, r.rate) for r in self.doc.items],
+                         [("ITEM-1", 1199.0), ("SHIP", 250.0)])
+        self.db.get_doc.assert_not_called()
+
+class GiftBundles(unittest.TestCase):
+    def recipe(self):
+        return [NS(item="SCRUB", qty=1, is_gift=0),
+                NS(item="BLEACH", qty=1, is_gift=1),
+                NS(item="SACHET", qty=2, is_gift=1)]
+
+    def test_validation_rules(self):
+        validate_recipe("COMBO", self.recipe())
+        with self.assertRaisesRegex(ValueError, "exactly one main"):
+            validate_recipe("COMBO", [NS(item="A", qty=1, is_gift=1)])
+        with self.assertRaisesRegex(ValueError, "exactly one main"):
+            validate_recipe("COMBO", [NS(item="A", qty=1, is_gift=0),
+                                      NS(item="B", qty=1, is_gift=0)])
+        with self.assertRaisesRegex(ValueError, "own bundle"):
+            validate_recipe("COMBO", [NS(item="COMBO", qty=1, is_gift=0)])
+        with self.assertRaisesRegex(ValueError, "nested"):
+            validate_recipe("COMBO", self.recipe(), nested_parents=["BLEACH"])
+        with self.assertRaisesRegex(ValueError, "above zero"):
+            validate_recipe("COMBO", [NS(item="A", qty=0, is_gift=0)])
+        with self.assertRaisesRegex(ValueError, "twice"):
+            validate_recipe("COMBO", [NS(item="A", qty=1, is_gift=0),
+                                      NS(item="A", qty=1, is_gift=1)])
+
+    def test_expand_main_full_price_gifts_zero(self):
+        rows = expand("COMBO", self.recipe(), 2, Decimal("3998"))
+        self.assertEqual(rows, [("SCRUB", Decimal(2), Decimal("3998"), False),
+                                ("BLEACH", Decimal(2), Decimal(0), True),
+                                ("SACHET", Decimal(4), Decimal(0), True)])
+
 
 
 class Dispatch(unittest.TestCase):

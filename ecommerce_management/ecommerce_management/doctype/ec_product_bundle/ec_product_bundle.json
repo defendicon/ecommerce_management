@@ -1,0 +1,42 @@
+{
+  "doctype": "DocType",
+  "name": "EC Product Bundle",
+  "module": "Ecommerce Management",
+  "engine": "InnoDB",
+  "autoname": "field:parent_item",
+  "title_field": "parent_item",
+  "track_changes": 1,
+  "fields": [
+    {
+      "fieldname": "parent_item",
+      "label": "Combo Item",
+      "fieldtype": "Link",
+      "options": "Item",
+      "reqd": 1,
+      "unique": 1,
+      "in_list_view": 1,
+      "description": "The Shopify combo product's ERP Item (SKU). On order import this line expands into the components below instead of deducting this item's stock, so make the combo item non-stock and the components stock items."
+    },
+    {
+      "fieldname": "enabled",
+      "label": "Enabled",
+      "fieldtype": "Check",
+      "default": "1",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "components",
+      "label": "Components",
+      "fieldtype": "Table",
+      "options": "EC Bundle Component",
+      "reqd": 1,
+      "description": "Exactly one main (non-gift) component carries the full Shopify line price; tick every free gift so it imports at price 0."
+    }
+  ],
+  "field_order": ["parent_item", "enabled", "components"],
+  "permissions": [
+    {"role": "Accounts User", "read": 1},
+    {"role": "Accounts Manager", "read": 1, "write": 1, "create": 1, "delete": 1},
+    {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1}
+  ]
+}
