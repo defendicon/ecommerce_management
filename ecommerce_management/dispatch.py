@@ -128,3 +128,125 @@ def dispatch(sales_order, courier, tracking, booking_date, fee, cod=None, terms=
     order.db_set("custom_ec_cn", cn)
     return dict(sales_order=order.name, delivery_note=note.name, invoice=invoice.name,
                 invoice_submitted=submit_invoice, shipment=shipment)
+
+
+# --- Cancellation cascade -------------------------------------------------
+# EC Shipment is not submittable, so cancelling a dispatched Sales Order /
+# Delivery Note / Sales Invoice used to leave the shipment behind, and its
+# Link fields then blocked deleting the cancelled documents. The hooks in
+# hooks.py call cancel_linked_shipments on before_cancel / on_cancel /
+# on_trash of those three DocTypes: an unsettled shipment is deleted with
+# the document, a settled/final one blocks with a clear message instead.
+
+#: Courier statuses after which the parcel outcome is final (mirrors
+#: statement.FINAL) plus explicit settlement wording, compared lowercase.
+FINAL_SHIPMENT_STATUSES = {
+    "delivered", "return submitted", "settled", "collected",
+    "cod collected", "payment received", "paid",
+}
+
+_LINK_FIELDS = {"Sales Order": "sales_order", "Delivery Note": "delivery_note",
+                "Sales Invoice": "invoice"}
+
+
+def _get(row, key):
+    return row.get(key) if isinstance(row, dict) else getattr(row, key, None)
+
+
+def shipment_block_reason(shipment):
+    """Why this shipment must not be deleted, or None when it is safe."""
+    name = _get(shipment, "name")
+    if _get(shipment, "historical_review"):
+        return "it is an archived historical shipment"
+    if _get(shipment, "return_received"):
+        return "the physical return has already been received"
+    if _get(shipment, "booking_journal"):
+        return "its booking charges reference a Journal Entry"
+    status = (_get(shipment, "status") or "").strip().lower()
+    if status in FINAL_SHIPMENT_STATUSES:
+        return f"its courier status is final ({_get(shipment, 'status')})"
+    for line in ("EC COD Line", "EC Cutting Line"):
+        if frappe.db.exists(line, {"shipment": name,
+                                   "parenttype": "EC Settlement"}):
+            return "it is referenced by an EC Settlement"
+    return None
+
+
+def assert_shipment_deletable(shipment):
+    reason = shipment_block_reason(shipment)
+    if reason:
+        frappe.throw(
+            f"EC Shipment {_get(shipment, 'name')} cannot be deleted because "
+            f"{reason}. Reverse or cancel the EC Settlement first, then "
+            "cancel the invoice, delivery note and sales order.")
+
+
+def _clear_cn(shipment):
+    """Clear the CN (and invoice booking fields) the shipment wrote.
+
+    Direct db writes only, so no validate hooks run on documents that are
+    being cancelled; fields are cleared only when they still hold this
+    shipment's tracking number.
+    """
+    tracking = _get(shipment, "tracking")
+    targets = (("Sales Order", _get(shipment, "sales_order"),
+                {"custom_ec_cn": None}),
+               ("Sales Invoice", _get(shipment, "invoice"),
+                {"custom_ec_cn": None, "custom_ec_fee": None,
+                 "custom_ec_terms": None}))
+    for doctype, name, values in targets:
+        if not name or not frappe.db.exists(doctype, name):
+            continue
+        if frappe.db.get_value(doctype, name, "custom_ec_cn") == tracking:
+            frappe.db.set_value(doctype, name, values, update_modified=False)
+
+
+def delete_linked_shipment(shipment, *, ignore_permissions=False):
+    assert_shipment_deletable(shipment)
+    _clear_cn(shipment)
+    frappe.delete_doc("EC Shipment", _get(shipment, "name"),
+                      ignore_permissions=ignore_permissions)
+
+
+def cancel_linked_shipments(doc, method=None):
+    """doc_events hook: remove unsettled shipments linked to this document.
+
+    Runs on before_cancel/on_cancel/on_trash of Sales Order, Delivery Note
+    and Sales Invoice. Idempotent: later events find nothing left. All
+    linked shipments are checked before any is deleted, so a settled
+    shipment blocks the cancellation with its name and reason instead of
+    leaving half-cleaned links. Deletion ignores EC Shipment delete
+    permission because cancelling the parent document is the authorized
+    action; the safety check above is the guard.
+    """
+    field = _LINK_FIELDS.get(doc.doctype)
+    if not field or not doc.name:
+        return
+    shipments = frappe.get_all(
+        "EC Shipment", filters={field: doc.name},
+        fields=["name", "tracking", "status", "return_received",
+                "historical_review", "booking_journal",
+                "sales_order", "delivery_note", "invoice"],
+        limit_page_length=0)
+    for shipment in shipments:
+        assert_shipment_deletable(shipment)
+    for shipment in shipments:
+        delete_linked_shipment(shipment, ignore_permissions=True)
+        # Keep the in-memory document consistent when it is the invoice or
+        # order whose CN was just cleared in the database.
+        if doc.doctype in ("Sales Order", "Sales Invoice") and \
+                doc.get("custom_ec_cn") == _get(shipment, "tracking"):
+            doc.custom_ec_cn = None
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_shipment(shipment):
+    """Manual cleanup from the EC Shipment form (delete permission required)."""
+    if not isinstance(shipment, str) or not shipment.strip():
+        frappe.throw("Choose an EC Shipment.")
+    doc = frappe.get_doc("EC Shipment", shipment.strip())
+    doc.check_permission("delete")
+    result = dict(deleted=doc.name, sales_order=doc.get("sales_order"),
+                  delivery_note=doc.get("delivery_note"), invoice=doc.get("invoice"))
+    delete_linked_shipment(doc)
+    return result

@@ -66,3 +66,9 @@ class ECShipment(Document):
             check_fee(journal, settings.company, ledger, self.fee, [row[0] for row in linked])
         except ValueError as error:
             frappe.throw(str(error))
+
+    def on_trash(self):
+        # Direct deletion (list/form) gets the same safety guard as the
+        # cancellation cascade: settled/final shipments are never deleted.
+        from ecommerce_management.dispatch import assert_shipment_deletable
+        assert_shipment_deletable(self)

@@ -453,6 +453,125 @@ class Dispatch(unittest.TestCase):
             self.api.dispatch(**(self.args | dict(cod=1000)))
 
 
+class CancellationCascade(unittest.TestCase):
+    """Cancelling SO/DN/SI deletes the unsettled EC Shipment and frees CN."""
+
+    def setUp(self):
+        self.db = fake_frappe()
+        utils = NS(getdate=date.fromisoformat, nowdate=lambda: "2026-12-30")
+        self.api = load_module("dispatch_cancel_test", "dispatch.py", self.db, utils)
+        self.ship = NS(name="08640-04-000000001", tracking="08640-04-000000001",
+                       status="", return_received=0, historical_review=None,
+                       booking_journal=None, sales_order="SO-1",
+                       delivery_note="DN-1", invoice="INV-1",
+                       check_permission=MagicMock())
+        self.ship.get = lambda key: getattr(self.ship, key, None)
+        self.shipments = [self.ship]
+        self.settled_lines = set()
+        self.cn = {("Sales Order", "SO-1"): self.ship.tracking,
+                   ("Sales Invoice", "INV-1"): self.ship.tracking}
+        self.cleared = []
+        self.deleted = []
+
+        def get_all(doctype, filters=None, fields=None, limit_page_length=None):
+            field, value = next(iter(filters.items()))
+            return [row for row in self.shipments
+                    if getattr(row, field) == value]
+        self.db.get_all.side_effect = get_all
+        self.db.db.exists.side_effect = (
+            lambda doctype, filters=None: doctype in ("Sales Order", "Sales Invoice")
+            or (doctype, (filters or {}).get("shipment")) in self.settled_lines)
+        self.db.db.get_value.side_effect = (
+            lambda doctype, name, field: self.cn.get((doctype, name)))
+        def set_value(doctype, name, values, update_modified=True):
+            self.cleared.append((doctype, name, values))
+            self.cn[(doctype, name)] = values.get("custom_ec_cn")
+        self.db.db.set_value.side_effect = set_value
+        def delete_doc(doctype, name, ignore_permissions=False):
+            self.deleted.append((doctype, name, ignore_permissions))
+            self.shipments = [r for r in self.shipments if r.name != name]
+        self.db.delete_doc.side_effect = delete_doc
+
+    def doc(self, doctype, name):
+        doc = NS(doctype=doctype, name=name, custom_ec_cn=self.ship.tracking)
+        doc.get = lambda key: getattr(doc, key, None)
+        return doc
+
+    def test_cancel_each_document_deletes_shipment_and_clears_cn(self):
+        for doctype, name in (("Sales Invoice", "INV-1"),
+                              ("Delivery Note", "DN-1"),
+                              ("Sales Order", "SO-1")):
+            self.setUp()
+            doc = self.doc(doctype, name)
+            self.api.cancel_linked_shipments(doc, "before_cancel")
+            self.assertEqual(self.deleted,
+                             [("EC Shipment", self.ship.name, True)])
+            self.assertEqual(self.shipments, [])
+            self.assertIsNone(self.cn[("Sales Order", "SO-1")])
+            self.assertIsNone(self.cn[("Sales Invoice", "INV-1")])
+            if doctype != "Delivery Note":
+                self.assertIsNone(doc.custom_ec_cn)
+            # Idempotent: on_cancel/on_trash after before_cancel is a no-op.
+            self.api.cancel_linked_shipments(doc, "on_trash")
+            self.assertEqual(len(self.deleted), 1)
+
+    def test_final_status_blocks_with_clear_error(self):
+        self.ship.status = "Delivered"
+        with self.assertRaisesRegex(ValueError, "cannot be deleted.*final"):
+            self.api.cancel_linked_shipments(self.doc("Sales Order", "SO-1"))
+        self.assertEqual(self.deleted, [])
+        self.assertEqual(self.shipments, [self.ship])
+
+    def test_settlement_line_blocks_with_clear_error(self):
+        self.settled_lines.add(("EC COD Line", self.ship.name))
+        with self.assertRaisesRegex(ValueError, "EC Settlement"):
+            self.api.cancel_linked_shipments(self.doc("Sales Invoice", "INV-1"))
+        self.assertEqual(self.deleted, [])
+        self.settled_lines = {("EC Cutting Line", self.ship.name)}
+        with self.assertRaisesRegex(ValueError, "EC Settlement"):
+            self.api.cancel_linked_shipments(self.doc("Delivery Note", "DN-1"))
+        self.assertEqual(self.deleted, [])
+
+    def test_booking_journal_and_return_block(self):
+        self.ship.booking_journal = "JV-1"
+        with self.assertRaisesRegex(ValueError, "Journal Entry"):
+            self.api.assert_shipment_deletable(self.ship)
+        self.ship.booking_journal = None
+        self.ship.return_received = 1
+        with self.assertRaisesRegex(ValueError, "return has already"):
+            self.api.assert_shipment_deletable(self.ship)
+
+    def test_manual_cancel_shipment_permission_and_safety(self):
+        self.db.get_doc.return_value = self.ship
+        result = self.api.cancel_shipment(self.ship.name)
+        self.ship.check_permission.assert_called_once_with("delete")
+        self.assertEqual(result["deleted"], self.ship.name)
+        self.assertEqual(result["sales_order"], "SO-1")
+        # Without delete permission the endpoint stops before deleting.
+        self.setUp()
+        self.db.get_doc.return_value = self.ship
+        self.ship.check_permission.side_effect = PermissionError("no delete")
+        with self.assertRaises(PermissionError):
+            self.api.cancel_shipment(self.ship.name)
+        self.assertEqual(self.deleted, [])
+        # Settled shipment: manual delete is refused too.
+        self.setUp()
+        self.db.get_doc.return_value = self.ship
+        self.settled_lines.add(("EC COD Line", self.ship.name))
+        with self.assertRaisesRegex(ValueError, "EC Settlement"):
+            self.api.cancel_shipment(self.ship.name)
+        self.assertEqual(self.deleted, [])
+
+    def test_redispatch_allowed_after_cancellation(self):
+        # After the cascade the duplicate guards see no shipment and no CN,
+        # so dispatching the same order again is not rejected as duplicate.
+        self.api.cancel_linked_shipments(self.doc("Sales Order", "SO-1"))
+        self.assertEqual(self.shipments, [])
+        self.assertIsNone(self.cn[("Sales Order", "SO-1")])
+        self.assertEqual(self.db.get_all(
+            "EC Shipment", filters={"sales_order": "SO-1"}), [])
+
+
 def ship_row(**values):
     base = dict(status="", fee=200, cod=500, invoice="INV", return_received=0,
                 historical_review=None, sync_error=0, terms="Credit")

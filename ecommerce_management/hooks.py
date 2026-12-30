@@ -14,10 +14,21 @@ doctype_js = {"Sales Invoice": "public/js/invoice.js",
 doctype_list_js = {"Sales Order": "public/js/shopify_orders.js",
                    "Item": "public/js/shopify_products.js"}
 scheduler_events = {"hourly": ["ecommerce_management.sync.poll"]}
+# Cancelling/trashing a dispatched document deletes its unsettled
+# EC Shipment (settled/final shipments block with a clear message), so
+# cancelled invoices/delivery notes/orders can actually be deleted.
+_CANCEL_CASCADE = {
+    "before_cancel": "ecommerce_management.dispatch.cancel_linked_shipments",
+    "on_cancel": "ecommerce_management.dispatch.cancel_linked_shipments",
+    "on_trash": "ecommerce_management.dispatch.cancel_linked_shipments",
+}
 doc_events = {
+    "Sales Order": dict(_CANCEL_CASCADE),
+    "Delivery Note": dict(_CANCEL_CASCADE),
     "Sales Invoice": {
         "validate": "ecommerce_management.sync.validate_cn",
         "before_update_after_submit": "ecommerce_management.sync.validate_cn",
+        **_CANCEL_CASCADE,
     },
     "Payment Entry": {"before_cancel": "ecommerce_management.settlement.guard_cancel"},
 }

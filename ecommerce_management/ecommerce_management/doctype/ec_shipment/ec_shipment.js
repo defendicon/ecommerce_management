@@ -36,3 +36,26 @@ frappe.ui.form.on("EC Shipment", {
         ));
     }
 });
+
+frappe.ui.form.on("EC Shipment", {
+    refresh(frm) {
+        // Manual cleanup for a wrong/test dispatch. The server refuses
+        // settled/final shipments; deleting releases the Sales Order,
+        // Delivery Note and Sales Invoice links so they can be cancelled
+        // and deleted, and clears the CN from the order and invoice.
+        if (frm.is_new() || frm.is_dirty() || frm.doc.historical_review) return;
+        if (!frm.has_perm("delete")) return;
+        frm.add_custom_button(__("Cancel / Delete Shipment"), () => frappe.confirm(
+            __("Delete this shipment? The Sales Order, Delivery Note and Sales Invoice links are released and the CN is cleared from the order and invoice, so they can be cancelled and deleted. Settled or delivered shipments cannot be deleted."),
+            async () => {
+                await frappe.call({
+                    method: "ecommerce_management.dispatch.cancel_shipment",
+                    args: {shipment: frm.doc.name},
+                    freeze: true
+                });
+                frappe.show_alert({message: __("Shipment deleted"), indicator: "green"});
+                frappe.set_route("List", "EC Shipment");
+            }
+        ));
+    }
+});

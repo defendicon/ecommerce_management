@@ -365,6 +365,25 @@ Notes:
 The older manual flow still works: submit a Sales Invoice yourself and use
 **Book Shipment** on it.
 
+**Cancelling a dispatched (or test) order.** Cancel in this order:
+**Sales Invoice → Delivery Note → Sales Order**. Cancelling any of the
+three automatically deletes the linked EC Shipment (it is not submittable,
+so it cannot be cancelled itself) and clears the CN from the Sales Order
+and invoice; the cancelled documents can then be deleted, and the order
+can be dispatched again with a fresh CN. Alternatively, open the
+**EC Shipment** and choose **Cancel / Delete Shipment** first (Accounts
+Manager / System Manager only — the button needs the DocType delete
+permission, so run `bench migrate` after updating for the permission to
+take effect), then cancel invoice, delivery note and order. A shipment
+that is settled (referenced by an EC Settlement collection/cutting line),
+delivered/return-submitted, physically returned, archived, or tied to a
+booking Journal Entry **cannot** be deleted: the cancellation stops with
+a message naming the shipment — reverse/cancel the EC Settlement first.
+Already stuck with a cancelled order whose invoice/delivery note will not
+delete? Update, migrate, restart, then either delete the EC Shipment with
+the button above or cancel the remaining documents; the shipment is
+removed automatically and the links are released.
+
 ### 7.3 PostEx booking file
 
 1. When PostEx sends the booking-detail Excel file, save it as an
@@ -436,6 +455,7 @@ and are cut from a later payout like other credit charges.
 | Orders dialog is empty | Only open, unfulfilled orders are listed, newest first, capped at 50. Fulfilled/cancelled orders do not appear. Without `read_all_orders`, orders older than 60 days are invisible. |
 | Combo imports as one line, gifts missing | Create/enable an **EC Product Bundle** recipe on the Shopify combo SKU (section 6) — no ERP combo Item is needed — with exactly one main component and gifts ticked. Check the recipe SKU matches the order line SKU, or set its Shopify Variant ID. |
 | Bundle will not save: exactly one main | Tick **Free Gift** on every component except the main product, which carries the full line price. |
+| Cancelled order: invoice/delivery note will not delete, EC Shipment has no Delete button | The EC Shipment linked to them blocks deletion, and older versions gave no role delete permission on EC Shipment. Update the branch, run `bench --site <site> migrate` (applies the Accounts Manager / System Manager delete permission), clear cache and restart, hard-refresh the browser, then cancel Sales Invoice → Delivery Note → Sales Order (the unsettled shipment deletes itself), or open the EC Shipment and use **Cancel / Delete Shipment**. Settled/delivered shipments refuse with a message naming them — cancel the EC Settlement first. |
 | Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
