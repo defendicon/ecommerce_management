@@ -2,7 +2,7 @@
     const esc = value => frappe.utils.escape_html(String(value ?? ""));
     const BADGES = {
         mapped: ["green", __("Mapped")],
-        bundle_mapped: ["blue", __("Bundle mapped — no ERP item needed")],
+        bundle_mapped: ["blue", __("Bundle mapped")],
         missing_in_erp: ["orange", __("Missing in ERP")],
         empty_sku: ["red", __("Empty SKU")],
         duplicate_sku: ["red", __("Duplicate SKU")],
@@ -16,7 +16,7 @@
             fields: [{fieldtype: "HTML", fieldname: "products"}]
         });
         const box = dialog.fields_dict.products.$wrapper;
-        let rows = [], erpOnly = [];
+        let rows = [], erpOnly = [], filter = "all";
 
         const selectedRows = () => Array.from(
             box.find("input.ec-shopify-variant:checked"), el => rows[Number(el.value)]);
@@ -192,6 +192,83 @@
             frappe.confirm(title + "<br>" + note, action);
         }
 
+        const FILTERS = [
+            ["all", __("All")],
+            ["need", __("Need action")],
+            ["mapped", __("Mapped")],
+            ["bundles", __("Bundles")],
+            ["erp", __("ERP only")]
+        ];
+        const inFilter = row =>
+            filter === "all" ? true :
+            filter === "need" ? ["missing_in_erp", "empty_sku",
+                "duplicate_sku", "conflict"].includes(row.status) :
+            filter === "mapped" ? row.status === "mapped" :
+            filter === "bundles" ? row.status === "bundle_mapped" : false;
+
+        const CSS = "<style>" +
+            ".ec-sp{font-size:13px}" +
+            ".ec-sp-intro{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;" +
+            "background:var(--control-bg,#f4f5f6);border:1px solid var(--border-color,#e2e6ea);" +
+            "border-radius:8px;padding:10px 12px;margin-bottom:10px}" +
+            ".ec-sp-intro p{margin:0}" +
+            ".ec-sp-intro details{white-space:nowrap}.ec-sp-intro details p{white-space:normal;" +
+            "max-width:560px;margin-top:6px;color:var(--text-muted,#6c757d)}" +
+            ".ec-sp-intro summary{cursor:pointer;color:var(--primary,#2490ef);font-weight:600}" +
+            ".ec-sp-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}" +
+            ".ec-sp-tab{border:1px solid var(--border-color,#d1d8dd);background:var(--fg-color,#fff);" +
+            "border-radius:999px;padding:4px 12px;cursor:pointer;font-size:12px}" +
+            ".ec-sp-tab.active{background:var(--primary,#2490ef);border-color:var(--primary,#2490ef);" +
+            "color:#fff;font-weight:600}" +
+            ".ec-sp-tab .ec-sp-n{opacity:.75;margin-left:4px}" +
+            ".ec-sp-tools{display:flex;gap:14px;flex-wrap:wrap;align-items:center;" +
+            "border-top:1px solid var(--border-color,#e2e6ea);" +
+            "border-bottom:1px solid var(--border-color,#e2e6ea);padding:8px 0;margin-bottom:8px}" +
+            ".ec-sp-group{display:flex;gap:6px;align-items:center;flex-wrap:wrap}" +
+            ".ec-sp-group+.ec-sp-group{border-left:1px solid var(--border-color,#e2e6ea);padding-left:14px}" +
+            ".ec-sp-count{margin-left:auto;white-space:nowrap;color:var(--text-muted,#6c757d);font-size:12px}" +
+            ".ec-sp-wrap{max-height:46vh;overflow:auto;border:1px solid var(--border-color,#e2e6ea);" +
+            "border-radius:8px}" +
+            ".ec-sp table{margin:0;width:100%;min-width:980px;border-collapse:separate;border-spacing:0}" +
+            ".ec-sp th{position:sticky;top:0;z-index:2;background:var(--control-bg,#f4f5f6);" +
+            "text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;" +
+            "color:var(--text-muted,#6c757d);padding:8px 10px;" +
+            "border-bottom:1px solid var(--border-color,#d1d8dd)}" +
+            ".ec-sp td{padding:8px 10px;vertical-align:top;" +
+            "border-bottom:1px solid var(--border-color,#edf0f2)}" +
+            ".ec-sp tbody tr:nth-child(even){background:rgba(127,127,127,.045)}" +
+            ".ec-sp tbody tr:hover{background:rgba(36,144,239,.06)}" +
+            ".ec-sp-title{font-weight:600}" +
+            ".ec-sp-muted{color:var(--text-muted,#6c757d);font-size:12px;margin-top:2px}" +
+            ".ec-sp-price{text-align:right;white-space:nowrap}" +
+            ".ec-sp-search{position:relative;min-width:260px}" +
+            ".ec-sp-search svg{position:absolute;left:8px;top:50%;transform:translateY(-50%);" +
+            "width:14px;height:14px;color:var(--text-muted,#8a94a6);pointer-events:none}" +
+            ".ec-sp-search input{width:100%;padding-left:28px;border:1.5px solid var(--primary,#2490ef);" +
+            "border-radius:6px;background:var(--fg-color,#fff)}" +
+            ".ec-sp-sku{width:180px}" +
+            ".ec-sp-note{color:var(--text-muted,#6c757d);font-size:12px;margin-top:4px;max-width:240px}" +
+            ".ec-sp-empty{padding:28px;text-align:center;color:var(--text-muted,#6c757d)}" +
+            "@media (max-width:900px){.ec-sp-intro{flex-direction:column}" +
+            ".ec-sp-group+.ec-sp-group{border-left:none;padding-left:0}}" +
+            "</style>";
+        const SEARCH_ICON = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' " +
+            "stroke-width='2.4' stroke-linecap='round'><circle cx='11' cy='11' r='7'/>" +
+            "<line x1='16.5' y1='16.5' x2='21' y2='21'/></svg>";
+
+        function applyFilter() {
+            box.find("tr.ec-sp-row").each(function () {
+                $(this).toggle(inFilter(rows[Number(this.dataset.row)]));
+            });
+            const visible = rows.filter(inFilter).length;
+            box.find(".ec-sp-shopify").toggle(filter !== "erp");
+            box.find(".ec-sp-erp").toggle(filter === "erp");
+            box.find(".ec-sp-empty-shopify").toggle(filter !== "erp" && !visible);
+            box.find(".ec-sp-tab").each(function () {
+                $(this).toggleClass("active", this.dataset.filter === filter);
+            });
+        }
+
         async function load() {
             closeSearch();
             box.html("<p class='text-muted'>" + __("Loading Shopify products…") + "</p>");
@@ -200,6 +277,14 @@
             });
             rows = message.rows || [];
             erpOnly = message.erp_only || [];
+            const counts = {
+                all: rows.length,
+                need: rows.filter(row => ["missing_in_erp", "empty_sku",
+                    "duplicate_sku", "conflict"].includes(row.status)).length,
+                mapped: rows.filter(row => row.status === "mapped").length,
+                bundles: rows.filter(row => row.status === "bundle_mapped").length,
+                erp: erpOnly.length
+            };
             const body = rows.map((row, i) => {
                 const [color, label] = BADGES[row.status] || ["grey", row.status];
                 const selectable = ["missing_in_erp", "empty_sku", "mapped",
@@ -209,94 +294,117 @@
                     : "";
                 const sku = row.status === "empty_sku" ||
                         (row.status === "bundle_mapped" && !row.sku)
-                    ? "<input type='text' class='form-control input-xs ec-sku-input' data-row='" + i +
-                      "' value='" + esc(row.suggested_sku) + "' style='min-width:150px'>"
+                    ? "<input type='text' class='form-control input-sm ec-sku-input ec-sp-sku' data-row='" + i +
+                      "' value='" + esc(row.suggested_sku) + "'>"
                     : row.status === "missing_in_erp"
-                    ? "<input type='text' class='form-control input-xs ec-sku-input' data-row='" + i +
-                      "' value='" + esc(row.sku) + "' style='min-width:150px' title='" +
+                    ? "<input type='text' class='form-control input-sm ec-sku-input ec-sp-sku' data-row='" + i +
+                      "' value='" + esc(row.sku) + "' title='" +
                       esc(__("SKU written to Shopify only if Link is run with SKU writing ticked")) + "'>"
-                    : esc(row.sku);
+                    : "<span>" + esc(row.sku) + "</span>";
                 // Existing-item search for manual linking: the product may
                 // already exist in ERP under a different code. Typing
-                // searches ERP items by code or name (search dropdown
-                // above); clicking a result fills in its Item code.
+                // searches ERP items by code or name; clicking a result
+                // fills in its Item code. This field must stay obvious —
+                // users missed it when it blended into the table.
                 const picker = ["missing_in_erp", "empty_sku"].includes(row.status)
-                    ? "<input type='text' class='form-control input-xs ec-link-item' data-row='" + i +
+                    ? "<div class='ec-sp-search'>" + SEARCH_ICON +
+                      "<input type='text' class='form-control input-sm ec-link-item' data-row='" + i +
                       "' autocomplete='off' placeholder='" +
-                      esc(__("Search existing ERP item…")) +
-                      "' style='min-width:230px;width:100%'>"
+                      esc(__("Search existing ERP item by name or code…")) + "'></div>"
                     : "";
+                const erpCell = row.status === "bundle_mapped"
+                    ? "<div>" + esc(row.bundle_summary || __("Bundle recipe")) + "</div>" +
+                      "<div class='ec-sp-muted'>" + __("Recipe expands on import: main full price, gifts 0.") + "</div>"
+                    : picker ||
+                      "<div class='ec-sp-title'>" + esc(row.item_code || "—") + "</div>" +
+                      (row.item_name && row.item_name !== row.item_code
+                          ? "<div class='ec-sp-muted'>" + esc(row.item_name) + "</div>" : "");
                 const diff = row.diff && row.diff.length
-                    ? "<div class='text-muted'>" + __("Differs: {0}", [row.diff.join(", ")]) + "</div>"
+                    ? "<div class='ec-sp-note'>" + __("Differs: {0}", [row.diff.join(", ")]) + "</div>"
                     : "";
-                const note = row.note ? "<div class='text-muted'>" + esc(row.note) + "</div>" : "";
-                return "<tr><td>" + check + "</td><td>" + esc(row.title) +
+                const note = row.note
+                    ? "<div class='ec-sp-note' title='" + esc(row.note) + "'>" + esc(row.note) + "</div>"
+                    : "";
+                return "<tr class='ec-sp-row' data-row='" + i + "'><td>" + check + "</td>" +
+                    "<td><div class='ec-sp-title'>" + esc(row.title) + "</div>" +
                     (row.variant && row.variant.toLowerCase() !== "default title"
-                        ? "<div class='text-muted'>" + esc(row.variant) + "</div>" : "") +
-                    "</td><td>" + sku + "</td><td>" + esc(row.price) + "</td><td>" +
-                    (row.status === "bundle_mapped"
-                        ? esc(row.bundle_summary || __("Bundle recipe"))
-                        : picker ||
-                          esc(row.item_code || "—") +
-                          (row.item_name ? "<div class='text-muted'>" + esc(row.item_name) + "</div>" : "")) +
-                    "</td><td><span class='indicator-pill " + color + "'>" + label + "</span>" +
+                        ? "<div class='ec-sp-muted'>" + esc(row.variant) + "</div>" : "") +
+                    "</td><td>" + sku + "</td>" +
+                    "<td class='ec-sp-price'>" + esc(row.price) + "</td>" +
+                    "<td>" + erpCell + "</td>" +
+                    "<td><span class='indicator-pill " + color + "'>" + label + "</span>" +
                     diff + note + "</td></tr>";
             }).join("");
             const erpBody = erpOnly.map((item, i) =>
-                "<tr><td><input type='checkbox' class='ec-erp-item' value='" + i + "'></td><td>" +
-                esc(item.item_code) + "</td><td>" + esc(item.item_name) + "</td></tr>").join("");
-            box.html(
-                "<p>" + __("SKU is the shared identity: Shopify variant SKU = ERP Item code. " +
-                    "Only SKU and name sync — prices never sync in either direction, because " +
-                    "online and retail prices differ. The Shopify price shown is information " +
-                    "only; it appears on imported order lines, never in the Item master. " +
-                    "Preview first; only selected rows change, and nothing is deleted. " +
-                    "If a product already exists in both ERP and Shopify under a " +
-                    "different code, search for the existing ERP item by code or " +
-                    "name in its row, click it, and Link it — nothing is created, " +
-                    "and order import then uses that item even if the Shopify SKU " +
-                    "differs or is empty. " +
-                    "Combos with free gifts use a bundle recipe keyed by the Shopify " +
-                    "SKU — no ERP combo item is created for them. " +
-                    "Writing to Shopify needs the write_products scope.") + "</p>" +
-                "<div style='display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px'>" +
-                "<button type='button' class='btn btn-default btn-xs ec-refresh'>" + __("Refresh") + "</button>" +
-                "<button type='button' class='btn btn-primary btn-xs ec-create'>" +
-                __("Create selected in ERP") + "</button>" +
-                "<button type='button' class='btn btn-default btn-xs ec-update-erp'>" +
-                __("Update ERP name from Shopify") + "</button>" +
-                "<button type='button' class='btn btn-default btn-xs ec-push-mapped'>" +
-                __("Push ERP name/SKU to Shopify") + "</button>" +
-                "<button type='button' class='btn btn-default btn-xs ec-bundle'>" +
-                __("Bundle recipe for selected") + "</button>" +
-                "<button type='button' class='btn btn-default btn-xs ec-link'>" +
-                __("Link selected to ERP item") + "</button>" +
-                "<label style='font-weight:normal;margin:0'>" +
+                "<tr><td><input type='checkbox' class='ec-erp-item' value='" + i + "'></td>" +
+                "<td><div class='ec-sp-title'>" + esc(item.item_code) + "</div></td>" +
+                "<td>" + esc(item.item_name) + "</td></tr>").join("");
+            box.html(CSS + "<div class='ec-sp'>" +
+                "<div class='ec-sp-intro'><p>" +
+                __("Link existing ERP items or create new ones by SKU. " +
+                   "Prices never sync — online and retail prices differ. " +
+                   "Combos with free gifts use a bundle recipe, no combo item.") +
+                "</p><details><summary>" + __("How it works") + "</summary><p>" +
+                __("SKU is the shared identity: Shopify variant SKU = ERP Item code. " +
+                   "Only SKU and name sync; the Shopify price is information only and " +
+                   "appears on imported order lines, never in the Item master. " +
+                   "Preview first: only selected rows change and nothing is deleted. " +
+                   "If a product exists in both ERP and Shopify under a different code, " +
+                   "search for the existing ERP item in its row and Link it. " +
+                   "Writing to Shopify needs the write_products scope.") +
+                "</p></details></div>" +
+                "<div class='ec-sp-tabs'>" + FILTERS.map(([key, label]) =>
+                    "<button type='button' class='ec-sp-tab' data-filter='" + key + "'>" +
+                    esc(label) + "<span class='ec-sp-n'>" + counts[key] + "</span></button>"
+                ).join("") +
+                "<button type='button' class='btn btn-default btn-xs ec-refresh' " +
+                "style='margin-left:auto'>" + __("Refresh") + "</button></div>" +
+                "<div class='ec-sp-tools'>" +
+                "<div class='ec-sp-group'>" +
+                "<button type='button' class='btn btn-primary btn-sm ec-create'>" +
+                __("Create in ERP") + "</button>" +
+                "<button type='button' class='btn btn-primary btn-sm ec-link'>" +
+                __("Link to ERP item") + "</button>" +
+                "<label style='font-weight:normal;margin:0;font-size:12px'>" +
                 "<input type='checkbox' class='ec-link-write-sku'> " +
-                __("Also write SKU to Shopify") + "</label>" +
-                "<button type='button' class='btn btn-default btn-xs ec-unlink'>" +
-                __("Unlink selected") + "</button>" +
-                "<span class='ec-count text-muted'></span></div>" +
+                __("Also write SKU to Shopify") + "</label></div>" +
+                "<div class='ec-sp-group'>" +
+                "<button type='button' class='btn btn-default btn-sm ec-update-erp'>" +
+                __("Update ERP name") + "</button>" +
+                "<button type='button' class='btn btn-default btn-sm ec-push-mapped'>" +
+                __("Push name/SKU to Shopify") + "</button>" +
+                "<button type='button' class='btn btn-default btn-sm ec-bundle'>" +
+                __("Bundle recipe") + "</button>" +
+                "<button type='button' class='btn btn-default btn-sm ec-unlink'>" +
+                __("Unlink") + "</button></div>" +
+                "<span class='ec-count ec-sp-count'></span></div>" +
+                "<div class='ec-sp-shopify'>" +
                 (rows.length
-                    ? "<div class='table-responsive' style='max-height:42vh;overflow:auto'>" +
-                      "<table class='table table-bordered'><thead><tr><th></th><th>" + __("Shopify product") +
-                      "</th><th>SKU</th><th>" + __("Shopify price PKR (info only)") +
-                      "</th><th style='min-width:250px'>" + __("ERP Item") +
-                      "</th><th>" + __("Status") + "</th></tr></thead><tbody>" + body +
-                      "</tbody></table></div>" +
+                    ? "<div class='ec-sp-wrap'><table><thead><tr><th style='width:34px'></th><th>" +
+                      __("Shopify product") + "</th><th>SKU</th>" +
+                      "<th class='ec-sp-price'>" + __("Price PKR (info)") + "</th>" +
+                      "<th style='min-width:280px'>" + __("ERP Item / link existing") + "</th>" +
+                      "<th style='min-width:170px'>" + __("Status") +
+                      "</th></tr></thead><tbody>" + body + "</tbody></table>" +
+                      "<div class='ec-sp-empty ec-sp-empty-shopify' style='display:none'>" +
+                      __("Nothing in this view.") + "</div></div>" +
                       (message.total_rows > rows.length
                           ? "<p class='text-muted'>" + __("Showing {0} of {1} variants.",
                               [rows.length, message.total_rows]) + "</p>" : "")
-                    : "<p>" + __("No Shopify products found.") + "</p>") +
-                "<h5 style='margin-top:14px'>" + __("ERP items not on Shopify") + "</h5>" +
+                    : "<div class='ec-sp-empty'>" + __("No Shopify products found.") + "</div>") +
+                "</div>" +
+                "<div class='ec-sp-erp' style='display:none'>" +
+                "<p class='text-muted'>" + __("Stock items with no Shopify mapping. " +
+                    "Push creates Shopify drafts at price 0.00; set the online price there.") + "</p>" +
                 (erpOnly.length
-                    ? "<div class='table-responsive' style='max-height:24vh;overflow:auto'>" +
-                      "<table class='table table-bordered'><thead><tr><th></th><th>" + __("Item code (SKU)") +
-                      "</th><th>" + __("Item name") +
+                    ? "<div class='ec-sp-wrap'><table><thead><tr><th style='width:34px'></th><th>" +
+                      __("Item code (SKU)") + "</th><th>" + __("Item name") +
                       "</th></tr></thead><tbody>" + erpBody + "</tbody></table></div>" +
-                      "<button type='button' class='btn btn-primary btn-xs ec-push-erp'>" +
-                      __("Push selected to Shopify (draft)") + "</button>"
-                    : "<p class='text-muted'>" + __("Every stock item is mapped.") + "</p>"));
+                      "<div style='margin-top:8px'>" +
+                      "<button type='button' class='btn btn-primary btn-sm ec-push-erp'>" +
+                      __("Push selected to Shopify (draft)") + "</button></div>"
+                    : "<div class='ec-sp-empty'>" + __("Every stock item is mapped.") + "</div>") +
+                "</div></div>");
 
             const count = () => box.find(".ec-count").text(
                 box.find("input.ec-shopify-variant:checked").length + " " + __("Shopify rows selected") +
@@ -304,6 +412,12 @@
             box.off("change.ec-products").on(
                 "change.ec-products", "input.ec-shopify-variant, input.ec-erp-item", count);
             count();
+            box.find(".ec-sp-tab").on("click", function () {
+                filter = this.dataset.filter;
+                closeSearch();
+                applyFilter();
+            });
+            applyFilter();
             box.find(".ec-refresh").on("click", load);
             box.find(".ec-create").on("click", () => {
                 // Bundle-mapped rows with an empty SKU are included so the
@@ -431,6 +545,7 @@
                     }, __("Push to Shopify")));
             });
         }
+
 
         dialog.show();
         await load();

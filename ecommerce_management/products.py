@@ -122,11 +122,7 @@ def classify(products, items, bundles=()):
                 row.update(status="bundle_mapped",
                            bundle_name=_get(bundle, "name") or "",
                            bundle_summary=summary,
-                           note="Bundle mapped - no ERP item needed. "
-                                "On import this expands to: "
-                                + (summary or "its recipe components")
-                                + ". Main item at full Shopify price, "
-                                  "gifts at 0.")
+                           note="Recipe set; no combo item needed.")
                 # A legacy combo Item may still exist; keep it out of the
                 # ERP-only push list.
                 if by_sku is not None:
@@ -135,23 +131,19 @@ def classify(products, items, bundles=()):
                     mapped.add(sku)
             elif sku and sku_counts[sku] > 1:
                 row.update(status="duplicate_sku",
-                           note="This SKU is used by more than one Shopify variant. "
-                                "Fix the SKUs in Shopify before syncing.")
+                           note="Fix duplicate SKUs in Shopify.")
             elif linked is not None and by_sku is not None and _get(linked, "name") != sku:
                 row.update(status="conflict", item_code=_get(linked, "name"),
-                           note=f"Variant is linked to Item {_get(linked, 'name')} but its "
-                                f"SKU matches Item {sku}. Resolve manually.")
+                           note=f"Linked to {_get(linked, 'name')}, SKU matches {sku}.")
                 mapped.add(_get(linked, "name"))
             elif linked is not None or by_sku is not None:
                 item = linked if linked is not None else by_sku
                 name = _display_name(product, variant)
                 row.update(status="mapped", item_code=_get(item, "name"),
                            item_name=_get(item, "item_name") or "",
-                           note=(f"Linked to ERP Item {_get(item, 'name')} by "
-                                 "Shopify variant ID; order import uses this "
-                                 "item even if the SKU differs or is empty."
+                           note=("Linked to ERP Item by variant ID."
                                  if linked is not None else
-                                 "Shopify SKU matches the ERP Item code."))
+                                 "SKU matches ERP Item code."))
                 # Name diff only: online and retail prices differ on
                 # purpose, so a price difference is not a sync diff.
                 if (_get(item, "item_name") or "") != name:
@@ -159,22 +151,12 @@ def classify(products, items, bundles=()):
                 mapped.add(_get(item, "name"))
             elif sku:
                 row.update(status="missing_in_erp",
-                           note="No ERP Item with this code yet. Create it, or "
-                                "search for an existing ERP Item by code or "
-                                "name in this row and link it if the product "
-                                "already exists in ERP under a different code.")
+                           note="Create it, or link an existing ERP item.")
             else:
                 suggestion = suggested_sku(product["title"], variant["title"], taken)
                 taken.add(suggestion)
                 row.update(status="empty_sku", suggested_sku=suggestion,
-                           note="No SKU in Shopify. Confirm a SKU; it is written "
-                                "back to Shopify and used as the ERP Item code. "
-                                "If the item already exists in ERP, search "
-                                "for it by code or name in this row, click it "
-                                "and link it instead - nothing is "
-                                "created. For a combo, write the SKU back and "
-                                "set a bundle recipe on it instead of creating "
-                                "a combo item.")
+                           note="Confirm a SKU, then create or link.")
             rows.append(row)
     return rows, mapped
 

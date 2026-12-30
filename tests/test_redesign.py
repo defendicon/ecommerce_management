@@ -777,7 +777,7 @@ class ProductSyncApi(unittest.TestCase):
         self.assertEqual([row["status"] for row in rows],
                          ["bundle_mapped", "bundle_mapped"])
         self.assertIn("SCRUB x1 + BLEACH x1 (gift)", rows[0]["bundle_summary"])
-        self.assertIn("no ERP item needed", rows[0]["note"])
+        self.assertIn("no combo item needed", rows[0]["note"])
         self.assertEqual(rows[0]["item_code"], "")
         self.assertEqual(mapped, set())
         # Empty-SKU bundle row still gets an editable suggested SKU so it
