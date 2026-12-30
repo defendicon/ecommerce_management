@@ -61,7 +61,29 @@ def _replace_auto_cuttings(doc, allocations):
             doc.cuttings.append(SimpleNamespace(**row))
 
 
+def validate_rate(value, label):
+    """A withholding percentage must be a number between 0 and 100.
+
+    0% is legitimate: a courier may withhold nothing, or only one of
+    the two taxes. Rates are copied from EC Courier and may be
+    overridden on the settlement when a voucher differs.
+    """
+    if value in (None, ""):
+        return Decimal(0)
+    try:
+        rate = money(value)
+    except (ValueError, ArithmeticError):
+        frappe.throw(f"{label} must be a percentage between 0 and 100.")
+    if rate < 0 or rate > 100:
+        frappe.throw(f"{label} must be between 0 and 100 percent; got {rate}.")
+    return rate
+
+
 def calculate(doc):
+    validate_rate(getattr(doc, "income_rate", None),
+                  "Withholding Income Tax Rate")
+    validate_rate(getattr(doc, "sales_rate", None),
+                  "Withholding Sales Tax Rate")
     cfg = frappe.get_single("EC Settings")
     if not cfg.company or not cfg.customer:
         frappe.throw("Complete EC Settings first.")

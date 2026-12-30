@@ -55,33 +55,36 @@
     {
       "fieldname": "calculate_tax",
       "fieldtype": "Check",
-      "label": "Calculate Taxes From Voucher Rates",
-      "default": "0"
+      "label": "Calculate Withholding From Percentages",
+      "default": "0",
+      "description": "Copied from the courier. On: withholding amounts calculate from the percentages below. Off: enter the withholding amounts manually."
     },
     {
       "fieldname": "income_rate",
       "fieldtype": "Percent",
       "precision": "2",
-      "label": "Income WH Rate (%)",
-      "depends_on": "eval:doc.calculate_tax"
+      "label": "Withholding Income Tax Rate (%)",
+      "depends_on": "eval:doc.calculate_tax",
+      "description": "Copied from EC Courier; edit here if this voucher's percentage differs. 0% is allowed."
     },
     {
       "fieldname": "sales_rate",
       "fieldtype": "Percent",
       "precision": "2",
-      "label": "Sales WH Rate (%)",
-      "depends_on": "eval:doc.calculate_tax"
+      "label": "Withholding Sales Tax Rate (%)",
+      "depends_on": "eval:doc.calculate_tax",
+      "description": "Copied from EC Courier; edit here if this voucher's percentage differs. 0% is allowed."
     },
     {
       "fieldname": "income_wh",
-      "label": "Income Wh",
+      "label": "Withholding Income Tax",
       "fieldtype": "Currency",
       "precision": "2",
       "read_only_depends_on": "eval:doc.calculate_tax"
     },
     {
       "fieldname": "sales_wh",
-      "label": "Sales Wh",
+      "label": "Withholding Sales Tax",
       "fieldtype": "Currency",
       "precision": "2",
       "read_only_depends_on": "eval:doc.calculate_tax"

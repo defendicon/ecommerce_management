@@ -126,6 +126,21 @@ def plan_payout(rows, shipments, settled, outstanding):
     return sorted(collections), exceptions
 
 
+def courier_tax_defaults(courier):
+    """Withholding defaults copied exactly from the courier's own settings.
+
+    Each courier sets its own percentages on EC Courier, so a legitimate
+    0% rate and calculate_tax switched off must survive into the draft
+    instead of being replaced by PostEx's 2% + 2%. With calculate_tax
+    off, the settlement's withholding amounts stay manual (editable).
+    """
+    return dict(
+        calculate_tax=1 if getattr(courier, "calculate_tax", 0) else 0,
+        income_rate=getattr(courier, "income_rate", None) or 0,
+        sales_rate=getattr(courier, "sales_rate", None) or 0,
+    )
+
+
 @frappe.whitelist(methods=["POST"])
 def create_payout_draft(review, payment_id=None, posting_date=None):
     frappe.only_for(["Accounts Manager", "System Manager"])
@@ -145,14 +160,13 @@ def create_payout_draft(review, payment_id=None, posting_date=None):
     if not collections:
         frappe.throw("No delivered, unsettled COD parcels in this file are ready for payout.")
     courier = frappe.get_doc("EC Courier", "PostEx")
-    rates = (courier.income_rate, courier.sales_rate) if courier.calculate_tax else (2, 2)
     doc = frappe.new_doc("EC Settlement")
     doc.update(dict(
         courier="PostEx",
         payment_id=(payment_id or "").strip() or f"DRAFT-{review}",
         posting_date=posting_date or nowdate(),
-        calculate_tax=1, income_rate=rates[0] or 2, sales_rate=rates[1] or 2,
         received=0,
+        **courier_tax_defaults(courier),
     ))
     for cn in collections:
         doc.append("collections", dict(shipment=cn))

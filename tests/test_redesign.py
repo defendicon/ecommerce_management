@@ -630,6 +630,31 @@ class StatementPlan(unittest.TestCase):
         self.assertEqual(collections, ["A"])
         self.assertEqual([e["cn"] for e in exceptions], ["B", "E"])
 
+    def _payout_draft(self, courier):
+        rows = {"A": self.row()}
+        self.api._statement = lambda review, name: rows
+        self.api._shipments = lambda statement: {"A": ship_row(status="Delivered")}
+        self.api.history = lambda names, current: (set(), defaultdict(Decimal))
+        self.api._apply = lambda updates: None
+        self.db.get_list.return_value = [NS(name="INV", outstanding_amount=500)]
+        self.db.get_doc.return_value = courier
+        doc = FakeDoc("SET-DRAFT")
+        doc.gross, doc.income_wh, doc.sales_wh, doc.expected = 500, 0, 0, 500
+        self.db.new_doc.return_value = doc
+        result = self.api.create_payout_draft("REV-1")
+        self.assertEqual(result["collections"], 1)
+        return doc
+
+    def test_payout_draft_uses_courier_rates_exactly(self):
+        # Each courier sets its own percentages: custom rates, a
+        # legitimate 0% + 0%, and calculate_tax off must all survive
+        # instead of being replaced by PostEx's 2% + 2%.
+        for calculate_tax, income, sales in ((1, 1.5, 0.5), (1, 0, 0), (0, 3, 4)):
+            doc = self._payout_draft(NS(calculate_tax=calculate_tax,
+                                        income_rate=income, sales_rate=sales))
+            self.assertEqual((doc.calculate_tax, doc.income_rate, doc.sales_rate),
+                             (calculate_tax, income, sales))
+
 
 class PayoutVoucher(unittest.TestCase):
     """Synthetic voucher with the sample arithmetic: 17992 gross, 2% + 2%
@@ -704,6 +729,29 @@ class PayoutVoucher(unittest.TestCase):
                          [359.84, 359.84, 3800.0, 2.32])
         self.assertEqual(deductions[-1]["account"], "Round")
         self.pe.submit.assert_called_once()
+
+    def test_custom_courier_rates_calculate(self):
+        # Percentages differ per courier and may be overridden on the
+        # settlement: 1.5% + 0.5% of 17,992, not the PostEx 2% + 2%.
+        self.doc.docstatus = 0
+        self.doc.income_rate, self.doc.sales_rate = 1.5, 0.5
+        self.m.calculate(self.doc)
+        self.assertEqual((self.doc.income_wh, self.doc.sales_wh), (269.88, 89.96))
+
+    def test_calculate_tax_off_keeps_manual_withholding(self):
+        self.doc.docstatus = 0
+        self.doc.calculate_tax = 0
+        self.doc.income_wh, self.doc.sales_wh = 100, 50
+        self.m.calculate(self.doc)
+        self.assertEqual((self.doc.income_wh, self.doc.sales_wh), (100, 50))
+
+    def test_invalid_rates_rejected(self):
+        for field, value in (("income_rate", 101), ("income_rate", -1),
+                             ("sales_rate", 100.01), ("sales_rate", -0.5)):
+            setattr(self.doc, field, value)
+            with self.assertRaisesRegex(ValueError, "between 0 and 100"):
+                self.m.calculate(self.doc)
+            setattr(self.doc, field, 2)
 
     def test_rounding_above_tolerance_rejected(self):
         self.doc.received = 13400

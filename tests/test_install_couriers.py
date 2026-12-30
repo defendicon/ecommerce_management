@@ -43,3 +43,6 @@ class InstallCouriers(TestCase):
         self.assertEqual(defaults["default_courier"], "TCS")
         self.assertEqual(couriers["PostEx"], 0)
         frappe.db.set_single_value.assert_called_once()
+        # A migrate never overwrites an existing courier's withholding
+        # percentages, even calculate_tax off with 0% + 0%.
+        frappe.db.set_value.assert_not_called()

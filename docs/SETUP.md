@@ -135,9 +135,19 @@ Open **EC Settings** in ERPNext and fill in:
   this post to the **Rounding Account**; larger differences block posting.
 - **Rounding Account** and **Dispatch Warehouse**: from section 2.
 
-Save. Also open **EC Courier → PostEx** and confirm the withholding rates
-(WH Income Tax 2%, WH Sales Tax 2% by default — verify against your own
-payout vouchers) and any courier-specific accounts.
+Save. Also open **EC Courier → PostEx** and confirm the withholding
+percentages and any courier-specific accounts. **Percentages are set per
+courier** on the EC Courier form — **Withholding Income Tax Rate (%)**
+and **Withholding Sales Tax Rate (%)** — because couriers can differ.
+PostEx is seeded at 2% + 2%; verify against your own payout vouchers and
+change them if your voucher shows different percentages. For any other
+courier, open its EC Courier record and set its own percentages (0% is
+allowed if a courier withholds nothing). With **Calculate Withholding
+From Percentages** on, new settlements and payout drafts for that courier
+calculate withholding from these percentages; with it off, withholding
+amounts are entered manually on each settlement. Either way the
+percentages copied onto a settlement can be edited there before
+submitting if one voucher differs.
 
 ## 5. Product sync by SKU (do this before importing orders)
 
@@ -409,8 +419,13 @@ On the draft EC Settlement:
 
 1. Enter the voucher **Payment ID**, payout date, the handwritten
    **lump cutting** total, and the **cash actually received**.
-2. Withholding is calculated from the rates on the draft; verify both
-   amounts against the voucher.
+2. Withholding is calculated from the percentages on the draft, copied
+   from the courier's EC Courier record (PostEx defaults to 2% + 2%;
+   other couriers use whatever percentages you set for them). Verify
+   both amounts against the voucher, and edit the percentages on the
+   settlement itself if this voucher differs. If **Calculate
+   Withholding From Percentages** is off for the courier, enter the
+   withholding amounts manually instead.
 3. The lump cutting is allocated oldest-first across unpaid credit
    booking charges of the same courier — including return, zero-COD and
    previous parcels not in this payout — generating individual cutting

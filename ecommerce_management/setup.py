@@ -153,11 +153,8 @@ def seed_couriers(frappe):
                 # Voucher withholding defaults; verify against each payout voucher.
                 data.update(calculate_tax=1, income_rate=2, sales_rate=2)
             frappe.get_doc(data).insert()
-        elif courier == "PostEx":
-            row = frappe.db.get_value("EC Courier", "PostEx",
-                                      ["calculate_tax", "income_rate", "sales_rate"], as_dict=True)
-            if row and not row.calculate_tax and not row.income_rate and not row.sales_rate:
-                frappe.db.set_value("EC Courier", "PostEx",
-                                    {"calculate_tax": 1, "income_rate": 2, "sales_rate": 2})
+        # Existing couriers are never re-seeded: percentages are the
+        # user's own configuration, and calculate_tax off with 0% + 0%
+        # is a legitimate choice a migrate must not overwrite.
     if not frappe.db.get_single_value("EC Settings", "default_courier"):
         frappe.db.set_single_value("EC Settings", "default_courier", "PostEx")

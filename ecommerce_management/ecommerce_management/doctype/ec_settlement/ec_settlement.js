@@ -7,9 +7,14 @@ frappe.ui.form.on("EC Settlement", {
         if (!courier) return;
         const {message} = await frappe.db.get_value("EC Courier", courier,
             ["calculate_tax", "income_rate", "sales_rate"]);
-        if (message && frm.doc === doc && doc.courier === courier && message.calculate_tax) {
-            await frm.set_value({calculate_tax:1, income_rate:message.income_rate || 0,
-                sales_rate:message.sales_rate || 0});
+        // Copy this courier's own withholding settings exactly, including
+        // 0% rates and calculate_tax off (amounts then stay manual). The
+        // user may still override the rates on this settlement.
+        if (message && frm.doc === doc && doc.courier === courier) {
+            await frm.set_value({
+                calculate_tax: message.calculate_tax ? 1 : 0,
+                income_rate: message.income_rate || 0,
+                sales_rate: message.sales_rate || 0});
         }
     },
     async onload(frm) {

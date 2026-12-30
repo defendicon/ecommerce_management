@@ -56,26 +56,26 @@
     },
     {
       "fieldname": "calculate_tax",
-      "label": "Calculate Taxes From Voucher Rates",
+      "label": "Calculate Withholding From Percentages",
       "fieldtype": "Check",
       "default": "0",
-      "description": "Default for new settlements. Verify against the courier voucher."
+      "description": "On: new settlements for this courier calculate withholding from the percentages below. Off: withholding amounts are entered manually on each settlement."
     },
     {
       "fieldname": "income_rate",
-      "label": "Income WH Rate (%)",
+      "label": "Withholding Income Tax Rate (%)",
       "fieldtype": "Percent",
       "default": "0",
-      "description": "Default for new settlements. Verify against the courier voucher.",
+      "description": "This courier's own percentage; couriers can differ. PostEx defaults to 2% — verify against your payout voucher. 0% is allowed.",
       "precision": "2",
       "depends_on": "eval:doc.calculate_tax"
     },
     {
       "fieldname": "sales_rate",
-      "label": "Sales WH Rate (%)",
+      "label": "Withholding Sales Tax Rate (%)",
       "fieldtype": "Percent",
       "default": "0",
-      "description": "Default for new settlements. Verify against the courier voucher.",
+      "description": "This courier's own percentage; couriers can differ. PostEx defaults to 2% — verify against your payout voucher. 0% is allowed.",
       "precision": "2",
       "depends_on": "eval:doc.calculate_tax"
     }
