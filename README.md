@@ -1,6 +1,6 @@
 # Ecommerce Management • 0.4.0
 
-Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. A real PKR bench round trip, a live Shopify store connection and a merchant tracking test are still pending.
+Development build for ERPNext and Frappe v16. **Staging only.** COD posting and automated tracking default to off. With Enable COD Payment Posting checked in EC Settings, submitting an EC Settlement creates and submits an actual Payment Entry. No automatic production deployment. The unit suite uses a fake ERP and mocked HTTP. The Shopify orders dialog has been verified against a live store; a full PKR bench round trip through dispatch and payout posting, and a merchant tracking test, are still pending. For the complete installation and Shopify connection walkthrough, see [docs/SETUP.md](docs/SETUP.md).
 
 ## 0.4.0 Shopify-to-payout redesign
 
@@ -17,10 +17,13 @@ Since 1 January 2026 new custom apps are created in the Shopify Dev Dashboard, n
 
 1. Go to dev.shopify.com, choose **Apps → Create app → Start from Dev Dashboard**, and name the app.
 2. Create a **Version**: keep the default app URL, add scopes `read_orders`, `read_customers` and `read_products` (add `read_all_orders` only if you need orders older than 60 days), then **Release** the version.
-3. **Install** the app on the store.
-4. Copy the app **Client ID** and **Client secret** into EC Settings (Shopify Store URL, Client ID, Client Secret). Never paste the secret into chat or email. The app exchanges the credentials for a short-lived access token (about 24 hours) and refreshes it automatically.
-5. Legacy pre-2026 custom apps with a static `shpat_` token still work: leave Client ID/secret empty and put the token in *Shopify Access Token (Legacy)*.
-6. Also set the shipping item, optional fallback item and dispatch warehouse in EC Settings, and make sure Shopify SKUs match ERP Item codes.
+3. **Install** the app on the store and approve the permissions. After any later scope change, release a new version and install/approve again — releasing alone does not grant new scopes to an existing install.
+4. **Protected customer data (required).** Orders contain buyer name, phone and address, so Shopify blocks them until the app is approved: in the app open **Settings → Access requests**, choose **Manage/Request access** next to **Protected customer data**, select **Customer data** with **Name, Email, Phone and Address**, give a reason (for example order fulfilment and COD delivery for your own store) and save. Custom apps are normally granted right away. Without this the orders dialog fails with HTTP 403 *"not approved to access REST endpoints with protected customer data"*.
+5. Copy the app **Client ID** and **Client secret** into EC Settings (Shopify Store URL — the `*.myshopify.com` host, not a custom domain — Client ID, Client Secret). Never paste the secret into chat or email. The app exchanges the credentials for a short-lived access token (about 24 hours) and refreshes it automatically.
+6. Legacy pre-2026 custom apps with a static `shpat_` token still work: leave Client ID/secret empty and put the token in *Shopify Access Token (Legacy)*.
+7. Also set the shipping item, optional fallback item, dispatch warehouse and rounding account in EC Settings, and make sure Shopify SKUs match ERP Item codes.
+
+The full step-by-step setup, daily flow and troubleshooting table are in [docs/SETUP.md](docs/SETUP.md).
 
 ### Upgrading to 0.4.0
 

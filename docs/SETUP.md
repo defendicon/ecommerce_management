@@ -1,0 +1,245 @@
+# Ecommerce Management — Full Setup Guide
+
+This guide takes a fresh ERPNext v16 site from installing the app to the
+complete daily flow: Shopify order → WhatsApp confirmation → Sales Order →
+dispatch (Delivery Note + invoice + courier CN) → PostEx booking file →
+weekly COD payout voucher with automatic cutting.
+
+> **Staging first.** Keep **Enable COD Payment Posting** off in EC Settings
+> until the whole flow has been checked on a disposable site. Submitting an
+> EC Settlement with posting enabled creates and submits a real Payment Entry.
+
+## 1. Install or upgrade the app
+
+```sh
+cd ~/frappe-bench/apps/ecommerce_management
+git fetch origin
+git checkout redesign-shopify-payout   # or the release branch you were given
+git pull origin redesign-shopify-payout
+
+cd ~/frappe-bench
+bench --site YOUR_SITE backup --with-files
+bench --site YOUR_SITE migrate
+bench --site YOUR_SITE clear-cache
+bench restart
+bench --site YOUR_SITE execute ecommerce_management.setup.verify_install
+```
+
+Notes:
+
+- If `git fetch origin` fails with *'origin' does not appear to be a git
+  repository*, your bench remote has another name (often `upstream`). Check
+  with `git remote -v` and use that name in the commands above.
+- `verify_install` should report the app version, `schema: OK`, and your
+  posting/sync switches. Posting `0` and sync `0` are the safe defaults.
+- Always back up before migrating a production site.
+
+## 2. ERPNext prerequisites
+
+Create these in ERPNext before configuring the app:
+
+| What | Why |
+| --- | --- |
+| Company (PKR) | The app supports one PKR company per site configuration. |
+| Customer for Shopify orders | All imported orders are booked against this single customer; the real buyer name/phone/address are stored on custom fields. |
+| Items with SKUs matching Shopify | Order lines map by Shopify SKU → ERP Item code. A missing SKU stops the import and names the SKU. |
+| Shipping item (non-stock/service) | Shopify shipping charges are added as a line with this item. |
+| Fallback item (optional, non-stock) | Used for order lines whose SKU has no ERP Item. Leave empty if you prefer the import to stop and tell you the missing SKU. |
+| Dispatch warehouse | Stock leaves from here on the Delivery Note. |
+| Cash/bank receipt account | Where PostEx payout cash is received. |
+| Withholding accounts | One for WH Income Tax, one for WH Sales Tax deductions. |
+| Booking (courier charges) account | Delivery-charge cutting is deducted here. |
+| Rounding account | Small cash differences (within tolerance) post here explicitly. |
+| Cost center | Used on settlement deductions. |
+
+Use **Account Setup** inside EC Settings to create or pick the ledger
+accounts, or choose existing accounts approved by your accountant. Reuse
+existing accounts where suitable; setup never posts a voucher.
+
+## 3. Create the Shopify custom app (Dev Dashboard)
+
+Since 1 January 2026, new custom apps are created in the Shopify
+**Dev Dashboard**, not in store admin, and there is no static Admin API
+token to copy. The app gives you a **Client ID** and **Client secret**;
+Ecommerce Management exchanges them for a short-lived access token
+(about 24 hours) and refreshes it automatically.
+
+1. Go to [dev.shopify.com](https://dev.shopify.com) and sign in with the
+   account that owns the store.
+2. Choose **Apps → Create app → Start from Dev Dashboard**.
+3. Name the app, for example `ERPNext Ecommerce`, and create it.
+4. Open **Versions** and create a version:
+   - Keep the default **App URL** (the app has no Shopify-side screen;
+     opening it in Shopify admin shows a placeholder page — that is normal).
+   - In **Scopes**, add:
+     `read_orders,read_all_orders,read_customers,read_products`
+     (`read_orders` alone covers only the last 60 days;
+     `read_all_orders` is needed for older orders.)
+   - Choose **Release**.
+5. Choose **Install app**, select your store, and approve the permissions.
+   Releasing a new version later does **not** grant new scopes to an
+   existing install — install/approve again after every scope change.
+6. **Protected customer data (required for orders).** Orders contain the
+   buyer's name, phone and address, so Shopify blocks them until the app is
+   approved for protected customer data:
+   - In the app, open **Settings → Access requests**.
+   - Next to **Protected customer data**, choose **Manage** or
+     **Request access**.
+   - Select **Customer data** and tick **Name**, **Email**, **Phone** and
+     **Address**.
+   - Give a reason such as *Order fulfilment and COD delivery for our own
+     store*, then save/request. For a custom app this is normally granted
+     right away, without review.
+   - Without this step the orders dialog fails with HTTP 403:
+     *"This app is not approved to access REST endpoints with protected
+     customer data."*
+7. Copy the **Client ID** and **Client secret** from the app's
+   credentials/settings. Treat the secret like a password: put it only into
+   EC Settings (next section), never into chat, email or screenshots.
+
+Legacy note: a custom app created in store admin before 1 January 2026
+keeps working with its static `shpat_` token. In that case leave Client
+ID/secret empty in EC Settings and put the token in
+*Shopify Access Token (Legacy)* instead.
+
+## 4. Configure EC Settings
+
+Open **EC Settings** in ERPNext and fill in:
+
+**Company and accounts**
+
+- Company, Default Courier (PostEx), Customer (the Shopify customer),
+  Receipt Account, Income WH Account, Sales WH Account, Booking Account,
+  Cost Center.
+- **Enable Status Sync** and **Enable COD Payment Posting**: leave both
+  **off** until testing is complete.
+
+**Shopify section**
+
+- **Shopify Store URL**: your `*.myshopify.com` address (not the custom
+  domain). Find it in Shopify admin under Settings → Store details.
+- **Shopify Client ID** and **Shopify Client Secret**: from step 3.
+- **Shopify Access Token (Legacy)**: leave empty for Dev Dashboard apps.
+- **Shopify API Version**: `2025-01` unless you have a reason to change it.
+- **Shipping Item** and optional **Fallback Item**: from section 2.
+- **Create Sales Invoice on Dispatch**: on (default) creates and submits
+  the invoice at dispatch; off creates a draft invoice that must be
+  submitted before settlement.
+- **Cash Rounding Tolerance (PKR)**: default `5`. Cash differences within
+  this post to the **Rounding Account**; larger differences block posting.
+- **Rounding Account** and **Dispatch Warehouse**: from section 2.
+
+Save. Also open **EC Courier → PostEx** and confirm the withholding rates
+(WH Income Tax 2%, WH Sales Tax 2% by default — verify against your own
+payout vouchers) and any courier-specific accounts.
+
+## 5. Daily flow
+
+### 5.1 Import confirmed Shopify orders
+
+1. Open the **Sales Order** list and choose **Shopify Orders**.
+2. The dialog lists open, unfulfilled orders, newest first, with buyer,
+   phone, city, items and total. Already-imported orders are badged and
+   cannot be imported again.
+3. Confirm the order with the buyer on WhatsApp first. Only then tick the
+   order and choose **Import selected as Sales Orders**.
+4. Each order becomes a submitted Sales Order against the Shopify
+   customer, with buyer name, phone, address and Shopify order ID/name on
+   custom fields. Amounts are re-fetched from Shopify at import. If the
+   ERP total differs from the Shopify total by more than PKR 1, the import
+   is rejected so tax/discount setup mistakes surface early.
+
+### 5.2 Dispatch
+
+1. Open the submitted Sales Order and choose **Dispatch Order**.
+2. Enter the courier, the **PostEx slip/CN number**, dispatch date,
+   booking charges, COD amount and terms (default **Credit** — PostEx
+   takes parcels on credit and cuts the charges from a later payout).
+3. One transaction creates and submits the **Delivery Note** (stock out),
+   creates the **Sales Invoice**, and records the **EC Shipment** linked
+   to Sales Order, Delivery Note and invoice. The CN is visible on all
+   three. Duplicate dispatch and duplicate CN are rejected.
+
+The older manual flow still works: submit a Sales Invoice yourself and use
+**Book Shipment** on it.
+
+### 5.3 PostEx booking file
+
+1. When PostEx sends the booking-detail Excel file, save it as an
+   **EC Booking Review** (private file; never commit statements or customer
+   data to git).
+2. Choose **Apply Statuses to Shipments** to write Delivered / Return
+   Submitted / Moved to Origin Branch / UnDelivered statuses onto matched
+   shipments by full CN. Settled and physically returned parcels are never
+   overwritten, and COD mismatches are listed as exceptions.
+3. Choose **Create Payout Draft** to draft an EC Settlement prefilled with
+   delivered, unsettled, positive-COD collections. Unmatched or mismatched
+   rows are listed as exceptions instead of being included silently.
+
+### 5.4 Weekly COD payout voucher
+
+PostEx pays roughly weekly against a **COD Cash Payment Voucher**: a list
+of delivered CNs with gross COD, less WH Income Tax and WH Sales Tax
+(2% + 2% on the sample voucher), and then a handwritten lump-sum deduction
+for previous parcels' delivery charges — including return parcels, whose
+charges still have to be paid. Cash is paid at the counter.
+
+On the draft EC Settlement:
+
+1. Enter the voucher **Payment ID**, payout date, the handwritten
+   **lump cutting** total, and the **cash actually received**.
+2. Withholding is calculated from the rates on the draft; verify both
+   amounts against the voucher.
+3. The lump cutting is allocated oldest-first across unpaid credit
+   booking charges of the same courier — including return, zero-COD and
+   previous parcels not in this payout — generating individual cutting
+   lines. It cannot exceed total open charges and cannot be combined with
+   manual cutting lines.
+4. Save and check the expected net against the cash received. A difference
+   within the rounding tolerance posts explicitly to the rounding account;
+   a larger difference blocks posting until it is explained.
+5. Submit only when **Enable COD Payment Posting** is on and the figures
+   are verified. Submission allocates gross COD to the invoices and debits
+   net cash plus deductions in one Payment Entry. Cancel through the
+   EC Settlement to reverse the linked receipt.
+
+Worked example (real voucher shape): gross PKR 17,992, withholding
+359.84 + 359.84, lump cutting 3,800, expected 13,472.32, cash received
+13,470 — posts with PKR 2.32 rounding.
+
+### 5.5 Returns
+
+A courier return status alone does not restore stock. Inspect the physical
+parcel, record condition notes and receipt on the EC Shipment, then use
+**Draft Sales Return** and check quantities, warehouse and any previous
+credit before submitting. Return-parcel delivery charges remain payable
+and are cut from a later payout like other credit charges.
+
+## 6. Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `Password not found for EC Settings ... shopify_access_token` | Fixed in current code: an empty legacy token field is treated as missing. Update the branch and restart. |
+| HTTP 403 *"not approved to access REST endpoints with protected customer data"* | Complete step 3.6 (protected customer data: Name, Email, Phone, Address). |
+| HTTP 403 *"requires merchant approval for read_orders scope"* | The scope is missing from the released version or the store has not approved it. Add scopes, release a new version, then install/approve again on the store. |
+| Shopify rejected the app credentials (HTTP 401/403 on token exchange) | Wrong Client ID/secret, wrong store URL (use the `*.myshopify.com` host), or the app is not installed on that store. The app and store must be in the same Shopify organization for the client-credentials grant. |
+| Import stops naming a SKU | Create an ERP Item with that exact SKU as Item code, or set a fallback item in EC Settings. |
+| Import rejected: total differs by more than PKR 1 | Check ERP tax templates, discounts and shipping item setup against the Shopify order total. |
+| Orders dialog is empty | Only open, unfulfilled orders are listed, newest first, capped at 50. Fulfilled/cancelled orders do not appear. Without `read_all_orders`, orders older than 60 days are invisible. |
+| Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
+| Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
+| `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
+
+## 7. Safety rules
+
+- Keep customer statements, payout vouchers, credentials and site
+  configurations out of version control. The repository `.gitignore`
+  already excludes spreadsheets, PDFs, images and `.env` files — keep it
+  that way.
+- Never paste the Shopify Client secret or any token into chat or email.
+  It belongs only in EC Settings (a Password field).
+- Back up before every migrate on a production site, and test new
+  branches on a disposable site with COD posting off first.
+- Verify withholding rates, accounts and tax treatment with your
+  accountant; the app records what the voucher says, it does not decide
+  tax treatment.
