@@ -199,13 +199,43 @@ def headline_kpis(kpi, clearance):
     }
 
 
-def exception_counts(exceptions_text):
-    """Top exceptions from a booking review: total and missing-invoice lines."""
-    lines = [line for line in str(exceptions_text or "").splitlines()
-             if line.strip()]
-    missing = sum(1 for line in lines
-                  if "unmatched" in line or "no shipment" in line)
-    return {"total": len(lines), "missing_invoice": missing}
+def exception_cns(exceptions_text):
+    """CNs named in a booking review's stored exception lines."""
+    cns = []
+    for line in str(exceptions_text or "").splitlines():
+        if line.strip() and "|" in line:
+            cns.append(line.split("|", 1)[0].strip())
+    return cns
+
+
+def exception_counts(exceptions_text, resolved_cns=None):
+    """Real exceptions from a booking review: total and missing invoices.
+
+    Stored lines are ``CN | status | reason | diff``. A parcel whose
+    invoice was matched (``Full CN``/``Verify short CN``) but which had
+    no shipment yet is not an exception and not a missing invoice --
+    counting every "no shipment" line reported all 83 parcels of a
+    cleared file as exceptions. Lines whose CN has since gained an EC
+    Shipment (live or historical archive) are resolved and excluded.
+    """
+    resolved = set(resolved_cns or [])
+    total = missing = 0
+    for line in str(exceptions_text or "").splitlines():
+        if not line.strip():
+            continue
+        cn = line.split("|", 1)[0].strip()
+        if cn in resolved:
+            continue
+        diff = line.rsplit("|", 1)[-1].strip().casefold()
+        if diff.startswith("unmatched"):
+            total += 1
+            missing += 1
+        elif "no shipment" in diff and ("full cn" in diff or
+                                        "verify short cn" in diff):
+            continue  # invoice found; only the shipment link was pending
+        else:
+            total += 1
+    return {"total": total, "missing_invoice": missing}
 
 
 def setup_hints(cfg):
@@ -364,7 +394,14 @@ def get_dashboard():
         result["clearance"] = clearance_opening(review.get("clearance_summary"))
         if result["clearance"] is not None:
             result["clearance"]["review"] = review.name
-        result["exceptions"] = {**exception_counts(review.get("exceptions")),
-                                "review": review.name}
+        cns = exception_cns(review.get("exceptions"))
+        resolved = []
+        if cns:
+            resolved = [row.name for row in frappe.get_list(
+                "EC Shipment", filters={"name": ["in", cns[:5000]]},
+                fields=["name"], limit_page_length=len(cns))]
+        result["exceptions"] = {
+            **exception_counts(review.get("exceptions"), resolved),
+            "review": review.name}
     result["kpi"] = headline_kpis(result["kpi"], result["clearance"])
     return _jsonable(result)

@@ -8,6 +8,8 @@ required_apps = ["erpnext"]
 # One design language for every custom screen (dialogs, booking review,
 # badges, tabs, tables); scoped to .ec-ui / ec- classes, theme-aware.
 app_include_css = ["/assets/ecommerce_management/css/ecommerce_management.css"]
+# Opening the app lands on the dashboard, not the workspace shortcuts.
+app_include_js = ["/assets/ecommerce_management/js/ec_landing.js"]
 before_install = "ecommerce_management.setup.preflight"
 after_install = "ecommerce_management.setup.install"
 after_migrate = "ecommerce_management.setup.install"

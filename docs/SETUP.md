@@ -476,8 +476,12 @@ and are cut from a later payout like other credit charges.
 
 ### 7.6 Dashboard
 
-Opening **Ecommerce Management** shows a **Dashboard** shortcut first
-(also at `/desk/ec-dashboard`). It is the daily money picture, scoped to
+Opening **Ecommerce Management** lands directly on the **Dashboard**
+(also at `/desk/ec-dashboard`) — the workspace route redirects there for
+dashboard roles, so there is no shortcut grid to click through first.
+Every workspace shortcut is also a quick action on the dashboard, and
+the layout is fluid full-width (capped and centred only on very wide
+screens). It is the daily money picture, scoped to
 the EC Settings company/customer, with historical parcels excluded:
 
 - **COD still to receive** — delivered parcels not yet on a submitted
@@ -505,7 +509,7 @@ the EC Settings company/customer, with historical parcels excluded:
   COD posting off) instead of errors.
 
 To land on it at login, set your user home page / default workspace to
-Ecommerce Management and open **Dashboard**, or bookmark
+Ecommerce Management — the dashboard opens by itself — or bookmark
 `/desk/ec-dashboard`.
 
 ## 8. Cleaning up past parcels (historical clearance and cutover)
@@ -586,6 +590,8 @@ recreating history.
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
 | Dashboard blank, missing, or shortcut not shown | Update the branch, then `bench --site <site> migrate` (syncs the `ec-dashboard` page and workspace), `bench build --app ecommerce_management`, `bench --site <site> clear-cache`, `bench restart`, and hard-refresh (**Ctrl+Shift+R**). Check with `verify_install` — it now also requires the Page. |
 | Dashboard loads but looks unstyled (KPI text in plain strips, chart weeks stacked) | The desk is serving a stale CSS asset bundle from before the dashboard styles existed. The page now also injects its own styles, so updating the branch, `bench build --app ecommerce_management`, clear-cache, restart and hard-refresh (**Ctrl+Shift+R**) fixes it; if it persists, check the browser network tab for a 404 on `/assets/ecommerce_management/css/ecommerce_management.css`. |
+| Opening Ecommerce Management shows shortcuts, or dashboard is narrow with empty space on the right | Update the branch, `bench build --app ecommerce_management`, clear cache, restart, hard-refresh (**Ctrl+Shift+R**). The workspace route redirects to the dashboard and the dashboard is fluid full-width; a stale asset bundle keeps the old behaviour. |
+| Dashboard exceptions look like every parcel (e.g. 83 / 83) | Older builds counted every parcel without a shipment as a missing invoice. Current builds count only unmatched parcels and real differences, and drop CNs that have since gained a shipment (including the historical archive). Update, clear cache, restart, hard-refresh. |
 | Dialogs white/unreadable in dark theme (summary box, table header) | The desk theme leaves some background variables light while text turns light. Current CSS forces explicit dark surfaces for every Ecommerce component and dialog shell in dark mode. Update, `bench build --app ecommerce_management`, clear cache, restart, hard-refresh. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
 

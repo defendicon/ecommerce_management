@@ -130,6 +130,21 @@ class SummarizeTest(unittest.TestCase):
             "CN-1 | Delivered | - | unmatched · no shipment\n"
             "CN-2 | Delivered | - | fee\n")
         self.assertEqual(counts, {"total": 2, "missing_invoice": 1})
+        # Matched invoice with no shipment yet is neither an exception
+        # nor a missing invoice (the cleared 83-parcel file reported
+        # 83/83 before this); resolved CNs drop out entirely.
+        text = ("CN-1 | Delivered | - | unmatched · no shipment\n"
+                "CN-2 | Delivered | - | Full CN · ACC-SINV-1 · no shipment\n"
+                "CN-3 | Delivered | - | Verify short CN · ACC-SINV-2 · "
+                "no shipment\n"
+                "CN-4 | Return Submitted | refused | status, fee\n")
+        self.assertEqual(self.api.exception_counts(text),
+                         {"total": 2, "missing_invoice": 1})
+        self.assertEqual(
+            self.api.exception_counts(text, resolved_cns=["CN-1", "CN-4"]),
+            {"total": 0, "missing_invoice": 0})
+        self.assertEqual(self.api.exception_cns(text),
+                         ["CN-1", "CN-2", "CN-3", "CN-4"])
 
     def test_headline_includes_opening_balance(self):
         clearance = dict(cod_open=Decimal("6900"), charges_open=Decimal("9233.02"),

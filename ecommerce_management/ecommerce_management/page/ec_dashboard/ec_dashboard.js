@@ -68,7 +68,9 @@ font-size:11px;font-weight:600;line-height:1.6;white-space:nowrap}
 :is([data-theme-mode="dark"],html.dark,body.dark) .ec-badge-amber{color:#ffbe55}
 :is([data-theme-mode="dark"],html.dark,body.dark) .ec-badge-red{color:#ff8585}
 .ec-empty{padding:28px;text-align:center;color:var(--ec-muted)}
-.ec-dashboard{max-width:1280px}
+.ec-dashboard{width:100%;max-width:1600px;margin-inline:auto;box-sizing:border-box}
+.ec-dashboard *{box-sizing:border-box}
+.ec-dashboard-page .layout-main-section-wrapper,.ec-dashboard-page .layout-main-section{max-width:none;width:100%}
 .ec-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;
 margin-bottom:12px}
 .ec-kpi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;
@@ -93,7 +95,7 @@ align-items:end;margin-top:8px}
 .ec-chart-week{text-align:center;min-width:0}
 .ec-chart-bars{display:flex;align-items:flex-end;justify-content:center;gap:3px;
 height:120px;border-bottom:1px solid var(--ec-border)}
-.ec-bar{width:16px;min-height:2px;border-radius:3px 3px 0 0}
+.ec-bar{width:clamp(10px,2vw,28px);min-height:2px;border-radius:3px 3px 0 0}
 .ec-bar-delivered{background:var(--primary,#2490ef)}
 .ec-bar-returns{background:rgba(220,53,69,.75)}
 .ec-chart-count{font-weight:600;margin-top:6px;font-variant-numeric:tabular-nums}
@@ -116,6 +118,7 @@ window.ec_dashboard_inject_styles = function () {
 
 frappe.pages["ec-dashboard"].on_page_load = function (wrapper) {
     window.ec_dashboard_inject_styles();
+    $(wrapper).addClass("ec-dashboard-page");
     const page = frappe.ui.make_app_page({
         parent: wrapper, title: __("Ecommerce Dashboard"),
         single_column: true,
@@ -220,9 +223,12 @@ window.ec_dashboard_html = function (data) {
     html += "<div class='ec-toolbar'><div class='ec-group'>" +
         [["Shopify Orders", "List|Sales Order"],
          ["Products", "List|Item"],
+         ["Product Bundles", "List|EC Product Bundle"],
+         ["Shipments", "List|EC Shipment"],
          ["Booking Reviews", "List|EC Booking Review"],
          ["Settlements", "List|EC Settlement"],
          ["COD Overview", "query-report|EC COD Overview"],
+         ["Couriers", "List|EC Courier"],
          ["Settings", "Form|EC Settings"]].map(([label, route]) =>
             "<button type='button' class='btn btn-default btn-sm' " +
             "data-route='" + route + "'>" + esc(__(label)) + "</button>"
