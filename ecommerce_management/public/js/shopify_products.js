@@ -115,8 +115,8 @@
                     : "<p class='text-muted'>" + __("Every stock item is mapped.") + "</p>"));
 
             const count = () => box.find(".ec-count").text(
-                box.find("input.ec-shopify-variant:checked").length + " " + __("Shopify rows") +
-                " · " + box.find("input.ec-erp-item:checked").length + " " + __("ERP items"));
+                box.find("input.ec-shopify-variant:checked").length + " " + __("Shopify rows selected") +
+                " · " + box.find("input.ec-erp-item:checked").length + " " + __("ERP items selected"));
             box.off("change.ec-products").on(
                 "change.ec-products", "input.ec-shopify-variant, input.ec-erp-item", count);
             count();
