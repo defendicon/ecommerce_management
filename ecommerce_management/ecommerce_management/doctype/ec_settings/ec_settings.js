@@ -106,7 +106,7 @@
             frm.set_query("dispatch_warehouse", () => ({filters: {company: frm.doc.company, is_group: 0, disabled: 0}}));
         },
         refresh(frm) {
-            if (frm.perm[0].write) frm.add_custom_button(__("Account Setup"), () => setupAccount(frm));
+            if (frm.perm[0].write) frm.add_custom_button(__("Account Setup"), () => setupAccount(frm), __("Ecommerce"));
         }
     });
 })();

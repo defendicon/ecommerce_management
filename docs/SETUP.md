@@ -10,6 +10,17 @@ weekly COD payout voucher with automatic cutting.
 > until the whole flow has been checked on a disposable site. Submitting an
 > EC Settlement with posting enabled creates and submits a real Payment Entry.
 
+Every custom screen uses one layout language, in light and dark theme:
+a one-line summary box at the top, filter tabs with counts, a grouped
+action toolbar, and the same status badges everywhere — **green** done or
+mapped, **blue** bundle/info, **amber** needs action, **red** problem,
+**grey** neutral. The Ecommerce Management workspace shortcuts run in
+flow order: Sales Orders → Products → Product Bundles → Shipments →
+Booking Reviews → Settlements → COD Overview → Couriers → Settings.
+After updating the app, run `bench migrate`, `bench clear-cache` and
+`bench restart`, then hard-refresh the browser (**Ctrl+Shift+R**) so the
+shared stylesheet and dialog scripts are not served from cache.
+
 ## 1. Install or upgrade the app
 
 ```sh

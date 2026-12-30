@@ -7,16 +7,30 @@
         });
         if (!rows.length) return frappe.msgprint(__("No matching submitted invoices visible."));
         const safe = x => frappe.utils.escape_html(String(x ?? "—"));
-        const body = rows.map(r => "<tr>" + [r.posting_date, r.name, r.custom_ec_order,
-            r.custom_ec_cn, r.delivery, r.grand_total, r.outstanding_amount]
-            .map(v => "<td>" + safe(v) + "</td>").join("") + "</tr>");
+        const body = rows.map(r => {
+            const badge = !r.delivery
+                ? "<span class='ec-badge ec-badge-grey'>" + safe(r.delivery) + "</span>"
+                : "<span class='ec-badge " +
+                  (r.delivery === "Delivered" ? "ec-badge-green" : "ec-badge-amber") + "'>" +
+                  safe(r.delivery) + "</span>";
+            return "<tr><td>" + safe(r.posting_date) + "</td>" +
+                "<td><span class='ec-title'>" + safe(r.name) + "</span></td><td>" +
+                safe(r.custom_ec_order) + "</td><td>" + safe(r.custom_ec_cn) +
+                "</td><td>" + badge + "</td>" +
+                "<td class='ec-money'>" + safe(r.grand_total) + "</td>" +
+                "<td class='ec-money'>" + safe(r.outstanding_amount) + "</td></tr>";
+        });
         const panel = new frappe.ui.Dialog({title: __("Buyer History"), size: "extra-large",
             fields: [{fieldtype: "HTML", fieldname: "results"}]});
-        panel.fields_dict.results.$wrapper.html("<p>Latest " + rows.length +
-            " matching submitted invoices (up to 50) · PKR</p><div class='table-responsive'>" +
-            "<table class='table table-bordered'><thead><tr><th>Date</th><th>Invoice</th>" +
-            "<th>Order</th><th>Tracking</th><th>Delivery</th><th>Total</th><th>Outstanding</th>" +
-            "</tr></thead><tbody>" + body.join("") + "</tbody></table></div>");
+        panel.fields_dict.results.$wrapper.html(
+            "<div class='ec-ui'><div class='ec-summary'><div>" +
+            "<div class='ec-title'>" + __("Latest {0} matching submitted invoices (up to 50)",
+                [rows.length]) + "</div>" +
+            "<p class='ec-note'>" + __("Amounts in PKR.") + "</p></div></div>" +
+            "<div class='ec-table-wrap'><table class='ec-table'><thead><tr><th>Date</th><th>Invoice</th>" +
+            "<th>Order</th><th>Tracking</th><th>Delivery</th>" +
+            "<th class='ec-money'>Total</th><th class='ec-money'>Outstanding</th>" +
+            "</tr></thead><tbody>" + body.join("") + "</tbody></table></div></div>");
         panel.show();
     }
 
@@ -73,7 +87,9 @@
                     reqd: 1, default: Math.max(0, doc.outstanding_amount), precision: 2,
                     description: __("Use zero for a non-COD parcel. Check the slip before confirming.")},
                 {fieldtype: "Section Break"},
-                {fieldtype: "HTML", fieldname: "notice", options: __("Records the slip only. No pickup or payment.")}
+                {fieldtype: "HTML", fieldname: "notice",
+                    options: "<div class='ec-ui'><p class='ec-note'>" +
+                        __("Records the slip only. No pickup or payment.") + "</p></div>"}
             ],
             primary_action_label: __("Review booking"),
             primary_action(values) {
@@ -116,7 +132,8 @@
         if (frm.doc !== doc || generation !== frm.__ec_generation || !state) return;
         if (!state.name) {
             frm.dashboard.add_indicator(__("Shipment not booked"), "orange");
-            if (state.can_book) frm.add_custom_button(__("Book Shipment"), () => book(frm, state.default_courier));
+            if (state.can_book) frm.add_custom_button(__("Book Shipment"),
+                () => book(frm, state.default_courier), __("Ecommerce"));
             return;
         }
         frm.dashboard.add_indicator(__("Courier") + " · " + frappe.utils.escape_html(state.courier), "blue");
@@ -124,7 +141,8 @@
             state.delivery === "Delivered" ? "green" : "blue");
         frm.dashboard.add_indicator(__("COD") + " · " + frappe.utils.escape_html(state.payment),
             state.payment === "Settled" ? "green" : "orange");
-        frm.add_custom_button(__("View Shipment"), () => frappe.set_route("Form", "EC Shipment", state.name));
+        frm.add_custom_button(__("View Shipment"),
+            () => frappe.set_route("Form", "EC Shipment", state.name), __("Ecommerce"));
         if (state.can_track) {
             frm.add_custom_button(__("Check PostEx Status"), async () => {
                 if (frm.is_dirty()) return frappe.msgprint(__("Save changes first."));
@@ -133,7 +151,7 @@
                 });
                 if (result.message) frappe.msgprint(frappe.utils.escape_html(result.message));
                 await frm.reload_doc();
-            });
+            }, __("Ecommerce"));
         }
     }
 
@@ -142,7 +160,7 @@
         const generation = frm.__ec_generation = (frm.__ec_generation || 0) + 1;
         const {company, customer} = doc;
         const button = __("E-Commerce Details");
-        frm.remove_custom_button(button);
+        frm.remove_custom_button(button, __("Ecommerce"));
         const possible = company && customer && !doc.is_return && doc.docstatus !== 2;
         const result = possible ? await frappe.call({
             method: "ecommerce_management.api.online_customer", args: {company}
@@ -151,7 +169,7 @@
         const online = possible && result.message === customer;
         frm.toggle_display(fields, Boolean(!online && fields.some(k => doc[k])));
         if (online && fields.every(k => frm.fields_dict[k])) {
-            frm.add_custom_button(button, () => details(frm));
+            frm.add_custom_button(button, () => details(frm), __("Ecommerce"));
             await shipmentActions(frm, doc, generation);
         }
     }

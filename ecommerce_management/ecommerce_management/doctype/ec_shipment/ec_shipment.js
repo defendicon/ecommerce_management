@@ -11,7 +11,7 @@ frappe.ui.form.on("EC Shipment", {
         frm.add_custom_button(__("Draft Sales Return"), () => frappe.model.open_mapped_doc({
             method: "erpnext.accounts.doctype.sales_invoice.sales_invoice.make_sales_return",
             source_name: frm.doc.invoice
-        }));
+        }), __("Ecommerce"));
     }
 });
 
@@ -33,7 +33,7 @@ frappe.ui.form.on("EC Shipment", {
                 });
                 frm.reload_doc();
             }, __("Confirm courier evidence"), __("Mark Delivered")
-        ));
+        ), __("Ecommerce"));
     }
 });
 

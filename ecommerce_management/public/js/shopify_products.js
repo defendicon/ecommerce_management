@@ -28,11 +28,7 @@
         // container scrolls (overflow:auto) and would clip a panel
         // rendered inside a cell.
         const panel = document.createElement("div");
-        panel.className = "ec-item-search-panel";
-        panel.style.cssText = "position:fixed;z-index:2000;display:none;" +
-            "background:var(--fg-color,#fff);color:var(--text-color,#333);" +
-            "border:1px solid var(--border-color,#d1d8dd);border-radius:6px;" +
-            "box-shadow:0 6px 18px rgba(0,0,0,.18);max-height:260px;overflow:auto";
+        panel.className = "ec-search-panel";
         document.body.appendChild(panel);
         let activeInput = null, searchItems = [], highlighted = -1;
         let searchTimer = null, searchSeq = 0, suppressFocusSearch = false;
@@ -61,23 +57,21 @@
         function renderSearch(state) {
             if (!activeInput) return;
             if (state === "loading") {
-                panel.innerHTML = "<div class='text-muted' style='padding:8px 10px'>" +
+                panel.innerHTML = "<div class='ec-search-state'>" +
                     esc(__("Searching items…")) + "</div>";
             } else if (!searchItems.length) {
-                panel.innerHTML = "<div class='text-muted' style='padding:8px 10px'>" +
+                panel.innerHTML = "<div class='ec-search-state'>" +
                     esc(__("No items found. Check the spelling, or that the item is not disabled.")) +
                     "</div>";
             } else {
                 panel.innerHTML = searchItems.map((item, i) =>
-                    "<div class='ec-item-search-row' data-index='" + i + "' style='padding:7px 10px;" +
-                    "cursor:pointer;" + (i === highlighted
-                        ? "background:var(--control-bg,#f4f5f6);" : "") + "'>" +
+                    "<div class='ec-search-row" + (i === highlighted ? " highlighted" : "") + "' data-index='" + i + "'>" +
                     "<div>" + esc(item.item_code) +
                     (item.is_stock_item ? ""
-                        : " <span class='indicator-pill grey'>" + esc(__("non-stock")) + "</span>") +
+                        : " <span class='ec-badge ec-badge-grey'>" + esc(__("non-stock")) + "</span>") +
                     "</div>" +
                     (item.item_name && item.item_name !== item.item_code
-                        ? "<div class='text-muted'>" + esc(item.item_name) + "</div>" : "") +
+                        ? "<div class='ec-muted'>" + esc(item.item_name) + "</div>" : "") +
                     "</div>").join("");
             }
             positionPanel();
@@ -128,7 +122,7 @@
         }
 
         panel.addEventListener("mousedown", event => {
-            const row = event.target.closest(".ec-item-search-row");
+            const row = event.target.closest(".ec-search-row");
             if (row) {
                 event.preventDefault();
                 pickItem(Number(row.dataset.index));
@@ -206,72 +200,26 @@
             filter === "mapped" ? row.status === "mapped" :
             filter === "bundles" ? row.status === "bundle_mapped" : false;
 
-        const CSS = "<style>" +
-            ".ec-sp{font-size:13px}" +
-            ".ec-sp-intro{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;" +
-            "background:var(--control-bg,#f4f5f6);border:1px solid var(--border-color,#e2e6ea);" +
-            "border-radius:8px;padding:10px 12px;margin-bottom:10px}" +
-            ".ec-sp-intro p{margin:0}" +
-            ".ec-sp-intro details{white-space:nowrap}.ec-sp-intro details p{white-space:normal;" +
-            "max-width:560px;margin-top:6px;color:var(--text-muted,#6c757d)}" +
-            ".ec-sp-intro summary{cursor:pointer;color:var(--primary,#2490ef);font-weight:600}" +
-            ".ec-sp-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}" +
-            ".ec-sp-tab{border:1px solid var(--border-color,#d1d8dd);background:var(--fg-color,#fff);" +
-            "border-radius:999px;padding:4px 12px;cursor:pointer;font-size:12px}" +
-            ".ec-sp-tab.active{background:var(--primary,#2490ef);border-color:var(--primary,#2490ef);" +
-            "color:#fff;font-weight:600}" +
-            ".ec-sp-tab .ec-sp-n{opacity:.75;margin-left:4px}" +
-            ".ec-sp-tools{display:flex;gap:14px;flex-wrap:wrap;align-items:center;" +
-            "border-top:1px solid var(--border-color,#e2e6ea);" +
-            "border-bottom:1px solid var(--border-color,#e2e6ea);padding:8px 0;margin-bottom:8px}" +
-            ".ec-sp-group{display:flex;gap:6px;align-items:center;flex-wrap:wrap}" +
-            ".ec-sp-group+.ec-sp-group{border-left:1px solid var(--border-color,#e2e6ea);padding-left:14px}" +
-            ".ec-sp-count{margin-left:auto;white-space:nowrap;color:var(--text-muted,#6c757d);font-size:12px}" +
-            ".ec-sp-wrap{max-height:46vh;overflow:auto;border:1px solid var(--border-color,#e2e6ea);" +
-            "border-radius:8px}" +
-            ".ec-sp table{margin:0;width:100%;min-width:980px;border-collapse:separate;border-spacing:0}" +
-            ".ec-sp th{position:sticky;top:0;z-index:2;background:var(--control-bg,#f4f5f6);" +
-            "text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;" +
-            "color:var(--text-muted,#6c757d);padding:8px 10px;" +
-            "border-bottom:1px solid var(--border-color,#d1d8dd)}" +
-            ".ec-sp td{padding:8px 10px;vertical-align:top;" +
-            "border-bottom:1px solid var(--border-color,#edf0f2)}" +
-            ".ec-sp tbody tr:nth-child(even){background:rgba(127,127,127,.045)}" +
-            ".ec-sp tbody tr:hover{background:rgba(36,144,239,.06)}" +
-            ".ec-sp-title{font-weight:600}" +
-            ".ec-sp-muted{color:var(--text-muted,#6c757d);font-size:12px;margin-top:2px}" +
-            ".ec-sp-price{text-align:right;white-space:nowrap}" +
-            ".ec-sp-search{position:relative;min-width:260px}" +
-            ".ec-sp-search svg{position:absolute;left:8px;top:50%;transform:translateY(-50%);" +
-            "width:14px;height:14px;color:var(--text-muted,#8a94a6);pointer-events:none}" +
-            ".ec-sp-search input{width:100%;padding-left:28px;border:1.5px solid var(--primary,#2490ef);" +
-            "border-radius:6px;background:var(--fg-color,#fff)}" +
-            ".ec-sp-sku{width:180px}" +
-            ".ec-sp-note{color:var(--text-muted,#6c757d);font-size:12px;margin-top:4px;max-width:240px}" +
-            ".ec-sp-empty{padding:28px;text-align:center;color:var(--text-muted,#6c757d)}" +
-            "@media (max-width:900px){.ec-sp-intro{flex-direction:column}" +
-            ".ec-sp-group+.ec-sp-group{border-left:none;padding-left:0}}" +
-            "</style>";
         const SEARCH_ICON = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' " +
             "stroke-width='2.4' stroke-linecap='round'><circle cx='11' cy='11' r='7'/>" +
             "<line x1='16.5' y1='16.5' x2='21' y2='21'/></svg>";
 
         function applyFilter() {
-            box.find("tr.ec-sp-row").each(function () {
+            box.find("tr.ec-row").each(function () {
                 $(this).toggle(inFilter(rows[Number(this.dataset.row)]));
             });
             const visible = rows.filter(inFilter).length;
-            box.find(".ec-sp-shopify").toggle(filter !== "erp");
-            box.find(".ec-sp-erp").toggle(filter === "erp");
-            box.find(".ec-sp-empty-shopify").toggle(filter !== "erp" && !visible);
-            box.find(".ec-sp-tab").each(function () {
+            box.find(".ec-shopify-section").toggle(filter !== "erp");
+            box.find(".ec-erp-section").toggle(filter === "erp");
+            box.find(".ec-empty-shopify").toggle(filter !== "erp" && !visible);
+            box.find(".ec-tab").each(function () {
                 $(this).toggleClass("active", this.dataset.filter === filter);
             });
         }
 
         async function load() {
             closeSearch();
-            box.html("<p class='text-muted'>" + __("Loading Shopify products…") + "</p>");
+            box.html("<div class='ec-ui'><p class='ec-muted'>" + __("Loading Shopify products…") + "</p>");
             const {message} = await frappe.call({
                 method: "ecommerce_management.products.list_product_sync", freeze: true
             });
@@ -294,10 +242,10 @@
                     : "";
                 const sku = row.status === "empty_sku" ||
                         (row.status === "bundle_mapped" && !row.sku)
-                    ? "<input type='text' class='form-control input-sm ec-sku-input ec-sp-sku' data-row='" + i +
+                    ? "<input type='text' class='form-control input-sm ec-sku-input ec-sku' data-row='" + i +
                       "' value='" + esc(row.suggested_sku) + "'>"
                     : row.status === "missing_in_erp"
-                    ? "<input type='text' class='form-control input-sm ec-sku-input ec-sp-sku' data-row='" + i +
+                    ? "<input type='text' class='form-control input-sm ec-sku-input ec-sku' data-row='" + i +
                       "' value='" + esc(row.sku) + "' title='" +
                       esc(__("SKU written to Shopify only if Link is run with SKU writing ticked")) + "'>"
                     : "<span>" + esc(row.sku) + "</span>";
@@ -307,40 +255,40 @@
                 // fills in its Item code. This field must stay obvious —
                 // users missed it when it blended into the table.
                 const picker = ["missing_in_erp", "empty_sku"].includes(row.status)
-                    ? "<div class='ec-sp-search'>" + SEARCH_ICON +
+                    ? "<div class='ec-search ec-search-inline'>" + SEARCH_ICON +
                       "<input type='text' class='form-control input-sm ec-link-item' data-row='" + i +
                       "' autocomplete='off' placeholder='" +
                       esc(__("Search existing ERP item by name or code…")) + "'></div>"
                     : "";
                 const erpCell = row.status === "bundle_mapped"
                     ? "<div>" + esc(row.bundle_summary || __("Bundle recipe")) + "</div>" +
-                      "<div class='ec-sp-muted'>" + __("Recipe expands on import: main full price, gifts 0.") + "</div>"
+                      "<div class='ec-muted'>" + __("Recipe expands on import: main full price, gifts 0.") + "</div>"
                     : picker ||
-                      "<div class='ec-sp-title'>" + esc(row.item_code || "—") + "</div>" +
+                      "<div class='ec-title'>" + esc(row.item_code || "—") + "</div>" +
                       (row.item_name && row.item_name !== row.item_code
-                          ? "<div class='ec-sp-muted'>" + esc(row.item_name) + "</div>" : "");
+                          ? "<div class='ec-muted'>" + esc(row.item_name) + "</div>" : "");
                 const diff = row.diff && row.diff.length
-                    ? "<div class='ec-sp-note'>" + __("Differs: {0}", [row.diff.join(", ")]) + "</div>"
+                    ? "<div class='ec-note'>" + __("Differs: {0}", [row.diff.join(", ")]) + "</div>"
                     : "";
                 const note = row.note
-                    ? "<div class='ec-sp-note' title='" + esc(row.note) + "'>" + esc(row.note) + "</div>"
+                    ? "<div class='ec-note' title='" + esc(row.note) + "'>" + esc(row.note) + "</div>"
                     : "";
-                return "<tr class='ec-sp-row' data-row='" + i + "'><td>" + check + "</td>" +
-                    "<td><div class='ec-sp-title'>" + esc(row.title) + "</div>" +
+                return "<tr class='ec-row' data-row='" + i + "'><td>" + check + "</td>" +
+                    "<td><div class='ec-title'>" + esc(row.title) + "</div>" +
                     (row.variant && row.variant.toLowerCase() !== "default title"
-                        ? "<div class='ec-sp-muted'>" + esc(row.variant) + "</div>" : "") +
+                        ? "<div class='ec-muted'>" + esc(row.variant) + "</div>" : "") +
                     "</td><td>" + sku + "</td>" +
-                    "<td class='ec-sp-price'>" + esc(row.price) + "</td>" +
+                    "<td class='ec-money'>" + esc(row.price) + "</td>" +
                     "<td>" + erpCell + "</td>" +
-                    "<td><span class='indicator-pill " + color + "'>" + label + "</span>" +
+                    "<td><span class='ec-badge ec-badge-" + color + "'>" + label + "</span>" +
                     diff + note + "</td></tr>";
             }).join("");
             const erpBody = erpOnly.map((item, i) =>
                 "<tr><td><input type='checkbox' class='ec-erp-item' value='" + i + "'></td>" +
-                "<td><div class='ec-sp-title'>" + esc(item.item_code) + "</div></td>" +
+                "<td><div class='ec-title'>" + esc(item.item_code) + "</div></td>" +
                 "<td>" + esc(item.item_name) + "</td></tr>").join("");
-            box.html(CSS + "<div class='ec-sp'>" +
-                "<div class='ec-sp-intro'><p>" +
+            box.html("<div class='ec-ui'>" +
+                "<div class='ec-summary'><p>" +
                 __("Link existing ERP items or create new ones by SKU. " +
                    "Prices never sync — online and retail prices differ. " +
                    "Combos with free gifts use a bundle recipe, no combo item.") +
@@ -353,22 +301,21 @@
                    "search for the existing ERP item in its row and Link it. " +
                    "Writing to Shopify needs the write_products scope.") +
                 "</p></details></div>" +
-                "<div class='ec-sp-tabs'>" + FILTERS.map(([key, label]) =>
-                    "<button type='button' class='ec-sp-tab' data-filter='" + key + "'>" +
-                    esc(label) + "<span class='ec-sp-n'>" + counts[key] + "</span></button>"
+                "<div class='ec-tabs'>" + FILTERS.map(([key, label]) =>
+                    "<button type='button' class='ec-tab' data-filter='" + key + "'>" +
+                    esc(label) + "<span class='ec-count'>" + counts[key] + "</span></button>"
                 ).join("") +
-                "<button type='button' class='btn btn-default btn-xs ec-refresh' " +
-                "style='margin-left:auto'>" + __("Refresh") + "</button></div>" +
-                "<div class='ec-sp-tools'>" +
-                "<div class='ec-sp-group'>" +
+                "<button type='button' class='btn btn-default btn-xs ec-refresh ec-tabs-end'>" + __("Refresh") + "</button></div>" +
+                "<div class='ec-toolbar'>" +
+                "<div class='ec-group'>" +
                 "<button type='button' class='btn btn-primary btn-sm ec-create'>" +
                 __("Create in ERP") + "</button>" +
                 "<button type='button' class='btn btn-primary btn-sm ec-link'>" +
                 __("Link to ERP item") + "</button>" +
-                "<label style='font-weight:normal;margin:0;font-size:12px'>" +
+                "<label class='ec-muted' style='font-weight:normal;margin:0'>" +
                 "<input type='checkbox' class='ec-link-write-sku'> " +
                 __("Also write SKU to Shopify") + "</label></div>" +
-                "<div class='ec-sp-group'>" +
+                "<div class='ec-group'>" +
                 "<button type='button' class='btn btn-default btn-sm ec-update-erp'>" +
                 __("Update ERP name") + "</button>" +
                 "<button type='button' class='btn btn-default btn-sm ec-push-mapped'>" +
@@ -377,33 +324,33 @@
                 __("Bundle recipe") + "</button>" +
                 "<button type='button' class='btn btn-default btn-sm ec-unlink'>" +
                 __("Unlink") + "</button></div>" +
-                "<span class='ec-count ec-sp-count'></span></div>" +
-                "<div class='ec-sp-shopify'>" +
+                "<span class='ec-count ec-selected-count'></span></div>" +
+                "<div class='ec-shopify-section'>" +
                 (rows.length
-                    ? "<div class='ec-sp-wrap'><table><thead><tr><th style='width:34px'></th><th>" +
+                    ? "<div class='ec-table-wrap'><table class='ec-table ec-table-wide'><thead><tr><th style='width:34px'></th><th>" +
                       __("Shopify product") + "</th><th>SKU</th>" +
-                      "<th class='ec-sp-price'>" + __("Price PKR (info)") + "</th>" +
+                      "<th class='ec-money'>" + __("Price PKR (info)") + "</th>" +
                       "<th style='min-width:280px'>" + __("ERP Item / link existing") + "</th>" +
                       "<th style='min-width:170px'>" + __("Status") +
                       "</th></tr></thead><tbody>" + body + "</tbody></table>" +
-                      "<div class='ec-sp-empty ec-sp-empty-shopify' style='display:none'>" +
+                      "<div class='ec-empty ec-empty-shopify' style='display:none'>" +
                       __("Nothing in this view.") + "</div></div>" +
                       (message.total_rows > rows.length
-                          ? "<p class='text-muted'>" + __("Showing {0} of {1} variants.",
+                          ? "<p class='ec-muted'>" + __("Showing {0} of {1} variants.",
                               [rows.length, message.total_rows]) + "</p>" : "")
-                    : "<div class='ec-sp-empty'>" + __("No Shopify products found.") + "</div>") +
+                    : "<div class='ec-empty'>" + __("No Shopify products found.") + "</div>") +
                 "</div>" +
-                "<div class='ec-sp-erp' style='display:none'>" +
-                "<p class='text-muted'>" + __("Stock items with no Shopify mapping. " +
+                "<div class='ec-erp-section' style='display:none'>" +
+                "<p class='ec-muted'>" + __("Stock items with no Shopify mapping. " +
                     "Push creates Shopify drafts at price 0.00; set the online price there.") + "</p>" +
                 (erpOnly.length
-                    ? "<div class='ec-sp-wrap'><table><thead><tr><th style='width:34px'></th><th>" +
+                    ? "<div class='ec-table-wrap'><table class='ec-table ec-table-wide'><thead><tr><th style='width:34px'></th><th>" +
                       __("Item code (SKU)") + "</th><th>" + __("Item name") +
                       "</th></tr></thead><tbody>" + erpBody + "</tbody></table></div>" +
                       "<div style='margin-top:8px'>" +
                       "<button type='button' class='btn btn-primary btn-sm ec-push-erp'>" +
                       __("Push selected to Shopify (draft)") + "</button></div>"
-                    : "<div class='ec-sp-empty'>" + __("Every stock item is mapped.") + "</div>") +
+                    : "<div class='ec-empty'>" + __("Every stock item is mapped.") + "</div>") +
                 "</div></div>");
 
             const count = () => box.find(".ec-count").text(
@@ -412,7 +359,7 @@
             box.off("change.ec-products").on(
                 "change.ec-products", "input.ec-shopify-variant, input.ec-erp-item", count);
             count();
-            box.find(".ec-sp-tab").on("click", function () {
+            box.find(".ec-tab").on("click", function () {
                 filter = this.dataset.filter;
                 closeSearch();
                 applyFilter();

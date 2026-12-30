@@ -23,13 +23,20 @@ frappe.listview_settings["EC Shipment"] = {
                         const method = "ecommerce_management.bulk_actions.slips";
                         const {message: rows} = await frappe.call({method, args, freeze:true});
                         const esc = x => frappe.utils.escape_html(String(x));
-                        const body = rows.map(r=>"<tr>"+[r.invoice,r.tracking,r.booking_date,r.fee,r.cod]
-                            .map(x=>"<td>"+esc(x)+"</td>").join("")+"</tr>").join("");
-                        frappe.confirm(esc(args.courier)+" · "+esc(args.terms)+"<br>"+
+                        const body = rows.map(r=>"<tr><td>"+esc(r.invoice)+"</td><td>"+
+                            esc(r.tracking)+"</td><td>"+esc(r.booking_date)+
+                            "</td><td class='ec-money'>"+esc(r.fee)+
+                            "</td><td class='ec-money'>"+esc(r.cod)+"</td></tr>").join("");
+                        frappe.confirm(
+                            "<div class='ec-ui'><div class='ec-summary'><div>"+
+                            "<div class='ec-title'>"+esc(args.courier)+" · "+esc(args.terms)+"</div>"+
+                            "<p class='ec-note'>"+
                             __("Check each COD and fee. Confirm to lock these bookings. No payment.")+
-                            "<div style='max-height:45vh;overflow:auto'><table class='table'><thead>"+
-                            "<tr><th>Invoice</th><th>CN</th><th>Date</th><th>Fee</th><th>COD</th></tr></thead>"+
-                            "<tbody>"+body+"</tbody></table></div>", async ()=>{
+                            "</p></div></div>"+
+                            "<div class='ec-table-wrap'><table class='ec-table'><thead>"+
+                            "<tr><th>Invoice</th><th>CN</th><th>Date</th>"+
+                            "<th class='ec-money'>Fee</th><th class='ec-money'>COD</th></tr></thead>"+
+                            "<tbody>"+body+"</tbody></table></div></div>", async ()=>{
                                 await frappe.call({method,args:{...args,confirmed:JSON.stringify(rows)},freeze:true});
                                 input.hide();
                                 list.refresh();

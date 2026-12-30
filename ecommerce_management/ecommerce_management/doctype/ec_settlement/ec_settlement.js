@@ -71,13 +71,28 @@ frappe.ui.form.on("EC Settlement", {
                             review.hide();
                         }
                     });
-                    const body = rows.map(r => "<tr>" + [r.shipment, r.invoice, r.buyer,
-                        r.amount, r.issue || __("Eligible")].map(v => "<td>" + safe(v) + "</td>").join("") + "</tr>");
+                    const body = rows.map(r => "<tr><td>" + safe(r.shipment) + "</td><td>" +
+                        safe(r.invoice) + "</td><td>" + safe(r.buyer) +
+                        "</td><td class='ec-money'>" + safe(r.amount) + "</td><td>" +
+                        (r.issue
+                            ? "<span class='ec-badge ec-badge-red'>" + safe(r.issue) + "</span>"
+                            : "<span class='ec-badge ec-badge-green'>" + __("Eligible") + "</span>") +
+                        "</td></tr>");
                     review.fields_dict.preview.$wrapper.html(
-                        "<p>" + valid.length + " / " + rows.length + " eligible · PKR " + total.toFixed(2) +
-                        "</p><div class='table-responsive'><table class='table table-bordered'><thead><tr>" +
-                        "<th>CN</th><th>Invoice</th><th>Buyer</th><th>COD</th><th>Review</th></tr></thead><tbody>" +
-                        body.join("") + "</tbody></table></div>");
+                        "<div class='ec-ui'><div class='ec-summary'><div>" +
+                        "<div class='ec-title'>" + valid.length + " / " + rows.length + " " +
+                        __("eligible") + "</div>" +
+                        "<p class='ec-note'>" + __("Only eligible rows are added to the voucher.") +
+                        "</p></div>" +
+                        "<div class='ec-money'><div class='ec-muted'>" + __("Eligible COD") +
+                        "</div><div class='ec-title'>PKR " + total.toFixed(2) + "</div></div></div>" +
+                        (rows.length
+                            ? "<div class='ec-table-wrap'><table class='ec-table'><thead><tr>" +
+                              "<th>CN</th><th>Invoice</th><th>Buyer</th>" +
+                              "<th class='ec-money'>COD</th><th>Review</th></tr></thead><tbody>" +
+                              body.join("") + "</tbody></table></div>"
+                            : "<div class='ec-empty'>" + __("No parcels found.") + "</div>") +
+                        "</div>");
                     review.show();
                 }, __("Collect delivered COD"), __("Preview")
             );

@@ -1,3 +1,18 @@
+// Shared status badge (see public/css/ecommerce_management.css):
+// Delivered green, returns/undelivered red, pending/in-transit amber,
+// anything else grey. "Undelivered" is checked before "Delivered".
+function ecStatusBadge(status) {
+    const text = String(status ?? "");
+    if (!text) return "";
+    const s = text.toLowerCase();
+    const color = s.includes("undelivered") || s.includes("return") ? "red" :
+        s.includes("delivered") ? "green" :
+        ["pending", "transit", "origin", "booked", "dispatched", "picked",
+            "out for delivery", "moved"].some(k => s.includes(k)) ? "amber" : "grey";
+    return '<span class="ec-badge ec-badge-' + color + '">' +
+        frappe.utils.escape_html(text) + "</span>";
+}
+
 async function renderECParcels(frm, dates = {}) {
     const host = frm.fields_dict.parcel_review?.$wrapper;
     if (!host || frm.is_new() || frm.is_dirty()) return;
@@ -20,37 +35,20 @@ async function renderECParcels(frm, dates = {}) {
         ["Payment Pending", data.rows.filter(r=>r.pending)],
         ["Excluded Invoices", data.excluded]
     ];
-    const panel = $('<div class="ec-parcels"></div>').appendTo(host.empty());
-    panel.append($(`<style>
-        .ec-parcels {container-type:inline-size; min-width:0; max-width:100%}
-        .ec-parcels .ec-parcel-table {table-layout:fixed; width:100%; min-width:0; margin:0; font-size:13px}
-        .ec-parcels .ec-parcel-table :is(th,td) {padding:8px 6px; white-space:normal; overflow-wrap:anywhere; vertical-align:top}
-        .ec-parcels .ec-parcel-table th {position:sticky; top:0; background:var(--card-bg); z-index:1}
-        .ec-parcels .ec-parcel-table button {max-width:100%; white-space:normal; height:auto}
-        .ec-parcels .ec-parcel-table .small {font-size:12px; margin-top:2px}
-        @container (max-width:820px) {
-            .ec-parcels .ec-parcel-table, .ec-parcels .ec-parcel-table tbody {display:block; border:0}
-            .ec-parcels .ec-parcel-table thead {display:none}
-            .ec-parcels .ec-parcel-table tr {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1px solid var(--border-color); margin-bottom:8px; border-radius:8px}
-            .ec-parcels .ec-parcel-table td {display:block; border:0; min-width:0}
-            .ec-parcels .ec-parcel-table td:before {content:attr(data-label); display:block; font-weight:600; font-size:12px; margin-bottom:3px}
-        }
-        @container (max-width:560px) {
-            .ec-parcels .ec-parcel-table tr {grid-template-columns:repeat(2,minmax(0,1fr))}
-        }
-    </style>`));
-    const summary = $('<div class="mb-2"></div>').appendTo(panel);
-    summary.append($("<strong>").text(data.included+" / "+(data.included+data.excluded.length)+
-        " visible submitted invoices in comparison · "+data.start+" – "+data.end+" "));
-    $('<button type="button" class="btn btn-xs btn-default">Invoice dates</button>').appendTo(summary)
+    const panel = $('<div class="ec-ui ec-parcels"></div>').appendTo(host.empty());
+    const summary = $('<div class="ec-summary"></div>').appendTo(panel);
+    summary.append($("<div>").append($("<strong>").text(data.included+" / "+(data.included+data.excluded.length)+
+        " visible submitted invoices in comparison · "+data.start+" – "+data.end)));
+    const summaryActions = $('<div class="ec-group"></div>').appendTo(summary);
+    $('<button type="button" class="btn btn-sm btn-default">Invoice dates</button>').appendTo(summaryActions)
         .on("click",()=>frappe.prompt([
             {fieldname:"from_date",label:__("From"),fieldtype:"Date",reqd:1,default:data.start},
             {fieldname:"to_date",label:__("To"),fieldtype:"Date",reqd:1,default:data.end}
         ], values=>renderECParcels(frm, values), __("Invoice date range"), __("Compare")));
     const eligible = data.rows.filter(row=>row.bulk_ready);
     if (manager && eligible.length) {
-        $('<button type="button" class="btn btn-sm btn-primary ml-2"></button>')
-            .text(__("Bulk Link")+" ("+eligible.length+")").appendTo(summary).on("click",()=>{
+        $('<button type="button" class="btn btn-sm btn-primary"></button>')
+            .text(__("Bulk Link")+" ("+eligible.length+")").appendTo(summaryActions).on("click",()=>{
                 if (!current()) return frappe.msgprint(__("Refresh before linking."));
                 const dialog = new frappe.ui.Dialog({
                     title: __("Bulk Link"), size:"extra-large",
@@ -62,7 +60,7 @@ async function renderECParcels(frm, dates = {}) {
                         const selected = chosen.map(r=>({invoice:r.invoices[0],cn:r.cn,booking_date:r.date,cod:r.cod}));
                         const listing = selected.map(r=>esc(r.invoice)+" · "+esc(r.cn)).join("<br>");
                         frappe.confirm(__("Have you verified the original slips? Save full tracking numbers on {0} submitted invoices? No payment or shipment will be created.",[selected.length])+
-                            "<div style='overflow:auto;max-height:35vh'>"+listing+"</div>",async()=>{
+                            '<div class="ec-ui"><div class="ec-table-wrap"><p>'+listing+"</p></div></div>",async()=>{
                             if (!current()) return frappe.msgprint(__("Refresh before linking."));
                             const {message: linked} = await frappe.call({
                                 method:"ecommerce_management.review_actions.bulk_link",freeze:true,
@@ -74,14 +72,17 @@ async function renderECParcels(frm, dates = {}) {
                         });
                     }
                 });
-                const box = dialog.fields_dict.links.$wrapper;
+                const box = dialog.fields_dict.links.$wrapper.addClass("ec-ui");
                 const body = eligible.map((r,i)=>'<tr><td><input type="checkbox" aria-label="Select row '+(i+1)+'" value="'+i+'"></td>'+
-                    [r.invoices[0],r.buyer,r.phone,r.date,r.cn,r.cod].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>");
-                box.html("<p>All eligible matches in this review, regardless of the active tab or search. Check each slip before saving.</p>"+
-                    '<button type="button" class="btn btn-default btn-xs">Select first 50</button> '+
-                    '<button type="button" class="btn btn-default btn-xs">Clear selection</button> '+
-                    '<span>0 selected</span><div style="max-height:50vh;overflow:auto"><table class="table table-bordered">'+
-                    "<thead><tr><th></th><th>Invoice</th><th>Buyer</th><th>Phone</th><th>Date</th><th>Full CN</th><th>COD</th></tr></thead><tbody>"+
+                    [r.invoices[0],r.buyer,r.phone,r.date,r.cn].map(v=>"<td>"+esc(v)+"</td>").join("")+
+                    '<td class="ec-money">'+esc(r.cod)+"</td></tr>");
+                box.html('<div class="ec-summary"><p>All eligible matches in this review, regardless of the active tab or search. Check each slip before saving.</p></div>'+
+                    '<div class="ec-toolbar"><div class="ec-group">'+
+                    '<button type="button" class="btn btn-default btn-sm">Select first 50</button>'+
+                    '<button type="button" class="btn btn-default btn-sm">Clear selection</button></div>'+
+                    '<span class="ec-selected-count">0 selected</span></div>'+
+                    '<div class="ec-table-wrap"><table class="ec-table">'+
+                    '<thead><tr><th></th><th>Invoice</th><th>Buyer</th><th>Phone</th><th>Date</th><th>Full CN</th><th class="ec-money">COD</th></tr></thead><tbody>'+
                     body.join("")+"</tbody></table></div>");
                 const count = ()=>box.find("span").text(box.find("input:checked").length+" selected");
                 box.on("change","input",count);
@@ -93,12 +94,17 @@ async function renderECParcels(frm, dates = {}) {
                 dialog.show();
             });
     }
-    const nav = $('<div class="mb-2" style="display:flex;gap:5px;flex-wrap:wrap"></div>').appendTo(panel);
-    const search = $('<input type="search" class="form-control mb-2" placeholder="Search buyer, phone, CN or invoice">').appendTo(panel);
-    const note = $('<div class="text-muted small mb-2"></div>').appendTo(panel);
-    const filters = $('<div class="mb-2" style="display:flex;flex-wrap:wrap;gap:5px"></div>').appendTo(panel);
-    const table = $('<div class="table-responsive" style="max-height:52vh;overflow:auto"></div>').appendTo(panel);
-    const pager = $('<div class="mt-2"></div>').appendTo(panel);
+    const nav = $('<div class="ec-tabs"></div>').appendTo(panel);
+    const searchIcon = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' " +
+        "stroke-width='2.4' stroke-linecap='round'><circle cx='11' cy='11' r='7'/>" +
+        "<line x1='16.5' y1='16.5' x2='21' y2='21'/></svg>";
+    const search = $('<div class="ec-search">' + searchIcon +
+        '<input type="search" class="form-control" placeholder="Search buyer, phone, CN or invoice"></div>')
+        .appendTo(panel).find("input");
+    const note = $('<p class="ec-note"></p>').appendTo(panel);
+    const filters = $('<div class="ec-tabs"></div>').appendTo(panel);
+    const table = $('<div class="ec-table-wrap"></div>').appendTo(panel);
+    const pager = $('<div class="ec-pager"></div>').appendTo(panel);
     let active = 0, offset = 0, page = [], category = "";
     const size = 50;
     function render() {
@@ -113,9 +119,10 @@ async function renderECParcels(frm, dates = {}) {
                 groups.set(key,(groups.get(key)||0)+1);
             }
             for (const [key,n] of groups) {
-                $('<button type="button" class="btn btn-xs"></button>')
-                    .text((key||"All exceptions")+" ("+n+")")
-                    .toggleClass(key===category?"btn-primary":"btn-default",true)
+                $('<button type="button" class="ec-tab"></button>')
+                    .text(key||"All exceptions")
+                    .append($('<span class="ec-count"></span>').text(n))
+                    .toggleClass("active",key===category)
                     .on("click",()=>{category=key;offset=0;render();}).appendTo(filters);
             }
         }
@@ -123,7 +130,7 @@ async function renderECParcels(frm, dates = {}) {
         const filtered = subset.filter(r=>!query || [r.cn,r.buyer,r.phone,r.invoices,r.invoice,r.reason,r.issue]
             .join(" ").toLowerCase().includes(query));
         page = filtered.slice(offset,offset+size);
-        nav.children().each((i,el)=>$(el).toggleClass("btn-primary", i===active).toggleClass("btn-default", i!==active));
+        nav.children().each((i,el)=>$(el).toggleClass("active", i===active));
         note.text([
             "Tabs overlap. A matching short CN still needs slip verification.",
             "Matching CN, date and COD. Check short CNs before taking action.",
@@ -145,41 +152,46 @@ async function renderECParcels(frm, dates = {}) {
         const widths = excluded ? [40,25,35] : [17,17,17,13,15,21];
         const body = page.map((r,i)=>{
             const action = manager && r.variance_link ?
-                '<button type="button" class="btn btn-default btn-xs mt-1" data-variance="'+i+'">Review PKR 1</button>' :
+                '<button type="button" class="btn btn-default btn-sm mt-1" data-variance="'+i+'">Review PKR 1</button>' :
                 manager && r.can_link ?
-                '<button type="button" class="btn btn-default btn-xs mt-1" data-link="'+i+'">Link invoice</button>' : "";
+                '<button type="button" class="btn btn-default btn-sm mt-1" data-link="'+i+'">Link invoice</button>' : "";
             const sub = value => value === "" || value == null ? "" :
-                '<div class="text-muted small">'+esc(value)+'</div>';
-            const saleLink = (name,j) => '<button type="button" class="btn btn-link p-0 text-left" style="font-size:inherit;overflow-wrap:anywhere" data-sale="'+i+'" data-idx="'+j+'">'+esc(name)+'</button>';
+                '<div class="ec-muted">'+esc(value)+'</div>';
+            const saleLink = (name,j) => '<button type="button" class="btn btn-link p-0 text-left" data-sale="'+i+'" data-idx="'+j+'">'+esc(name)+'</button>';
             const returnInfo = r.returned ? sub(r.received_return ? "Physical receipt recorded" :
                 r.shipment ? "Receipt not recorded" : "No shipment on file") : "";
-            const shipmentLink = r.shipment ? '<div><button type="button" class="btn btn-default btn-xs" data-ship="'+i+'">View shipment</button></div>' : "";
-            const cells = excluded ? [saleLink(r.invoice,0),esc(r.date),esc(r.reason)] : [
-                esc(r.buyer)+sub(r.phone),
+            const shipmentLink = r.shipment ? '<div><button type="button" class="btn btn-default btn-sm mt-1" data-ship="'+i+'">View shipment</button></div>' : "";
+            const cells = excluded ? [saleLink(r.invoice,0),esc(r.date),
+                r.reason ? '<div class="ec-note">'+esc(r.reason)+"</div>" : ""] : [
+                '<span class="ec-title">'+esc(r.buyer)+"</span>"+sub(r.phone),
                 esc(r.cn)+sub(r.date),
                 (r.invoices.map(saleLink).join("<br>") || "—")+sub(r.invoice_date),
                 "COD "+esc(r.cod)+sub(r.total ? "Inv "+r.total : "")+sub("Fee "+r.fee),
-                esc(r.status)+sub(r.reason)+returnInfo+shipmentLink,
-                esc(r.issue)+sub(r.balance !== "" && r.balance != null ? "Open PKR "+r.balance : "")+
+                ecStatusBadge(r.status)+sub(r.reason)+returnInfo+shipmentLink,
+                (r.issue ? '<div class="ec-note">'+esc(r.issue)+"</div>" : "")+
+                    sub(r.balance !== "" && r.balance != null ? "Open PKR "+r.balance : "")+
                     (action ? "<div>"+action+"</div>" : "")
             ];
-            return "<tr>"+cells.map((x,j)=>'<td data-label="'+esc(labels[j])+'">'+x+"</td>").join("")+"</tr>";
+            return "<tr>"+cells.map((x,j)=>'<td data-label="'+esc(labels[j])+'"'+
+                (!excluded && j===3 ? ' class="ec-money"' : "")+">"+x+"</td>").join("")+"</tr>";
         }).join("");
-        table.html('<table class="table table-bordered ec-parcel-table"><thead><tr>'+
-            labels.map((x,j)=>'<th scope="col" style="width:'+widths[j]+'%">'+esc(x)+"</th>").join("")+
+        table.html('<table class="ec-table ec-parcel-table"><colgroup>'+
+            widths.map(w=>'<col width="'+w+'%">').join("")+"</colgroup><thead><tr>"+
+            labels.map((x,j)=>'<th scope="col"'+(!excluded && j===3 ? ' class="ec-money"' : "")+">"+esc(x)+"</th>").join("")+
             "</tr></thead><tbody>"+body+"</tbody></table>"+
-            (page.length ? "" : '<div class="text-muted p-3">No results in this tab.</div>'));
+            (page.length ? "" : '<div class="ec-empty">No results in this tab.</div>'));
         pager.empty();
         for (const [label,delta] of [["Previous",-size],["Next",size]]) {
-            $('<button type="button" class="btn btn-xs btn-default mr-2"></button>').text(label)
+            $('<button type="button" class="btn btn-sm btn-default"></button>').text(label)
                 .prop("disabled",offset+delta<0||offset+delta>=filtered.length)
                 .on("click",()=>{offset+=delta;render();}).appendTo(pager);
         }
-        pager.append($("<span>").text((filtered.length?offset+1:0)+"–"+(offset+page.length)+" / "+filtered.length));
+        pager.append($('<span class="ec-pager-count"></span>').text((filtered.length?offset+1:0)+"–"+(offset+page.length)+" / "+filtered.length));
         table.scrollTop(0);
     }
     tabs.forEach(([label,rows],i)=>{
-        $('<button type="button" class="btn btn-sm"></button>').text(label+" ("+rows.length+")")
+        $('<button type="button" class="ec-tab"></button>').text(label)
+            .append($('<span class="ec-count"></span>').text(rows.length))
             .on("click",()=>{active=i;offset=0;category="";render();}).appendTo(nav);
     });
     search.on("input",()=>{offset=0;render();});
@@ -312,13 +324,19 @@ frappe.ui.form.on("EC Booking Review", {
                         });
                     }
                 });
-                const box = dialog.fields_dict.results.$wrapper;
+                const box = dialog.fields_dict.results.$wrapper.addClass("ec-ui");
                 const body = rows.map((r,i)=>"<tr><td>"+(r.issue?"":"<input type='checkbox' value='"+i+"'>")+
-                    "</td>"+[r.cn,r.invoice,r.cod,r.fee,r.status,r.issue||__("Ready")].map(x=>"<td>"+esc(x)+"</td>").join("")+"</tr>");
-                box.html("<p>"+ready.length+" / "+rows.length+" eligible</p>"+
-                    "<button type='button' class='btn btn-default btn-xs'>Select first 50 eligible</button>"+
-                    "<div style='max-height:50vh;overflow:auto'><table class='table'><thead><tr><th></th><th>CN</th>"+
-                    "<th>Invoice</th><th>COD</th><th>Fee</th><th>Status</th><th>Review</th></tr></thead><tbody>"+
+                    "</td><td>"+esc(r.cn)+"</td><td>"+esc(r.invoice)+
+                    "</td><td class='ec-money'>"+esc(r.cod)+"</td><td class='ec-money'>"+esc(r.fee)+
+                    "</td><td>"+ecStatusBadge(r.status)+"</td><td>"+
+                    (r.issue ? "<div class='ec-note'>"+esc(r.issue)+"</div>" :
+                        "<span class='ec-badge ec-badge-green'>"+esc(__("Ready"))+"</span>")+
+                    "</td></tr>");
+                box.html("<div class='ec-summary'><p><strong>"+ready.length+" / "+rows.length+" eligible</strong></p></div>"+
+                    "<div class='ec-toolbar'><div class='ec-group'>"+
+                    "<button type='button' class='btn btn-default btn-sm'>Select first 50 eligible</button></div></div>"+
+                    "<div class='ec-table-wrap'><table class='ec-table'><thead><tr><th></th><th>CN</th>"+
+                    "<th>Invoice</th><th class='ec-money'>COD</th><th class='ec-money'>Fee</th><th>Status</th><th>Review</th></tr></thead><tbody>"+
                     body.join("")+"</tbody></table></div>");
                 box.find("button").on("click",()=>box.find("input").prop("checked",false).slice(0,50).prop("checked",true));
                 dialog.show();
@@ -355,7 +373,7 @@ frappe.ui.form.on("EC Booking Review", {
                         }
                         const listing = selection.map(row => escape(row.invoice) + " · " + escape(row.cn)).join("<br>");
                         frappe.confirm(__("Create {0} locked historical shipment records? They will occupy the invoice and CN. No payment, stock or expense entries will be made.", [selection.length]) +
-                            "<div style='max-height:35vh;overflow:auto'>" + listing + "</div>", async () => {
+                            '<div class="ec-ui"><div class="ec-table-wrap"><p>' + listing + "</p></div></div>", async () => {
                             if (frm.doc.name !== review || frm.is_dirty()) return frappe.msgprint(__("Reopen the comparison."));
                             const selected = selection.map(({invoice, cn, date, cod, fee}) => ({invoice,cn,date,cod,fee}));
                             const {message: imported} = await frappe.call({
@@ -368,18 +386,27 @@ frappe.ui.form.on("EC Booking Review", {
                         });
                     }
                 });
-                const wrapper = dialog.fields_dict.results.$wrapper;
+                const wrapper = dialog.fields_dict.results.$wrapper.addClass("ec-ui");
                 const body = rows.map((r,i) => "<tr><td>" + (enabled && !r.issue && !r.open_balance ?
                     '<input type="checkbox" aria-label="Select row ' + (i+1) + '" value="' + i + '">' : "") +
-                    "</td>" + [r.invoice, r.date, r.total, r.reference, r.cn, r.booked, r.cod, r.fee,
-                    r.status, r.issue || (r.open_balance ? "Match · balance open" : "Match"), r.suggestions.join(", ")]
-                    .map(v => "<td>" + escape(v) + "</td>").join("") + "</tr>");
+                    "</td><td>" + escape(r.invoice) + "</td><td>" + escape(r.date) +
+                    "</td><td class='ec-money'>" + escape(r.total) + "</td><td>" + escape(r.reference) +
+                    "</td><td>" + escape(r.cn) + "</td><td>" + escape(r.booked) +
+                    "</td><td class='ec-money'>" + escape(r.cod) + "</td><td class='ec-money'>" + escape(r.fee) +
+                    "</td><td>" + ecStatusBadge(r.status) + "</td><td>" +
+                    (r.issue ? "<div class='ec-note'>" + escape(r.issue) + "</div>" :
+                        r.open_balance ? "<span class='ec-badge ec-badge-amber'>Match · balance open</span>" :
+                        "<span class='ec-badge ec-badge-green'>Match</span>") +
+                    "</td><td>" + (r.suggestions.length ?
+                        "<div class='ec-muted'>" + escape(r.suggestions.join(", ")) + "</div>" : "") +
+                    "</td></tr>");
                 wrapper.html(
-                    escape(dates.from_date)+" – "+escape(dates.to_date)+" · "+rows.length+" invoices<br><b>" + (rows.length-count) + " matched · " + count + " for review or already linked</b>" +
-                    "<p>Check original slips. Archive only fully reconciled history. Exclude pending collections and charges.</p>" +
-                    "<div class='table-responsive' style='max-height:55vh'><table class='table table-bordered'>" +
-                    "<thead><tr><th></th><th>Invoice</th><th>Date</th><th>PKR</th><th>Invoice CN</th><th>PostEx CN</th>" +
-                    "<th>Booked</th><th>COD</th><th>Fee</th><th>Status</th><th>Review</th><th>Possible CNs</th></tr></thead><tbody>" +
+                    "<div class='ec-summary'><div><p>" +
+                    escape(dates.from_date)+" – "+escape(dates.to_date)+" · "+rows.length+" invoices<br><b>" + (rows.length-count) + " matched · " + count + " for review or already linked</b></p>" +
+                    "<p class='ec-note'>Check original slips. Archive only fully reconciled history. Exclude pending collections and charges.</p></div></div>" +
+                    "<div class='ec-table-wrap'><table class='ec-table'>" +
+                    "<thead><tr><th></th><th>Invoice</th><th>Date</th><th class='ec-money'>PKR</th><th>Invoice CN</th><th>PostEx CN</th>" +
+                    "<th>Booked</th><th class='ec-money'>COD</th><th class='ec-money'>Fee</th><th>Status</th><th>Review</th><th>Possible CNs</th></tr></thead><tbody>" +
                     body.join("") + "</tbody></table></div>");
                 dialog.show();
             }, __("Compare submitted online invoices"), __("Preview"));
@@ -398,10 +425,11 @@ function openHistoricalClearance(frm) {
         size: "extra-large",
         fields: [
             {fieldname: "intro", fieldtype: "HTML", options:
-                "<p>" + __("Paste the CNs from your payout slips. Every parcel in this file is " +
+                "<div class='ec-ui'><div class='ec-summary'><p>" +
+                __("Paste the CNs from your payout slips. Every parcel in this file is " +
                 "classified as cleared or still open, so the past can be closed and new " +
                 "orders start clean from the cutover date. Nothing is posted to accounts " +
-                "or stock.") + "</p>"},
+                "or stock.") + "</p></div></div>"},
             {fieldname: "cutover_date", label: __("Cutover date"), fieldtype: "Date",
                 default: frm.doc.cutover_date || frappe.datetime.get_today(),
                 description: __("Parcels booked after this date belong to the new process.")},
@@ -427,11 +455,11 @@ function openHistoricalClearance(frm) {
             render(result);
         }
     });
-    const box = dialog.fields_dict.results.$wrapper;
+    const box = dialog.fields_dict.results.$wrapper.addClass("ec-ui");
     function render(result) {
         const totals = result.totals || {};
         const classRows = Object.keys(result.labels || {}).map(klass =>
-            "<tr><td>" + esc(result.labels[klass]) + "</td><td class='text-right'>" +
+            "<tr><td>" + esc(result.labels[klass]) + "</td><td class='ec-money'>" +
             esc(result.counts[klass] || 0) + "</td></tr>").join("");
         const totalRows = [
             [__("COD cleared on slips"), totals.cod_cleared],
@@ -446,26 +474,27 @@ function openHistoricalClearance(frm) {
              [__("Withholding estimate on cleared COD (sales, info only)"),
               totals.withholding_sales_estimate]] : [])
             .map(([label, value]) => "<tr><td>" + esc(label) +
-                "</td><td class='text-right'>" + esc(money(value)) + "</td></tr>").join("");
+                "</td><td class='ec-money'>" + esc(money(value)) + "</td></tr>").join("");
         const openList = (title, cns) => cns && cns.length ?
-            "<p><b>" + esc(title) + " (" + cns.length + "):</b><br>" +
-            cns.map(esc).join(", ") + "</p>" : "";
+            "<div class='ec-section-title'>" + esc(title) + " (" + cns.length + ")</div>" +
+            "<p>" + cns.map(esc).join(", ") + "</p>" : "";
         box.html(
-            "<div style='display:flex;gap:16px;flex-wrap:wrap'>" +
-            "<div style='flex:1 1 300px'><h5>" + __("Parcels by class") + "</h5>" +
-            "<table class='table table-bordered'><tbody>" + classRows + "</tbody></table></div>" +
-            "<div style='flex:1 1 300px'><h5>" + __("Open balances for cutover") + "</h5>" +
-            "<table class='table table-bordered'><tbody>" + totalRows + "</tbody></table></div></div>" +
+            "<div class='ec-cards'>" +
+            "<div class='ec-card'><div class='ec-section-title'>" + __("Parcels by class") + "</div>" +
+            "<table class='ec-table'><tbody>" + classRows + "</tbody></table></div>" +
+            "<div class='ec-card'><div class='ec-section-title'>" + __("Open balances for cutover") + "</div>" +
+            "<table class='ec-table'><tbody>" + totalRows + "</tbody></table></div></div>" +
             openList(__("Delivered, COD not yet cleared"), result.open_cns?.delivered_not_cleared) +
             openList(__("Returns, charges still open"), result.open_cns?.return_charges_open) +
             openList(__("Slip CNs not in this file"), result.unknown_cleared_cns) +
-            "<p class='text-muted'>" + __("Summary saved on this review. Re-running updates it. " +
+            "<p class='ec-note'>" + __("Summary saved on this review. Re-running updates it. " +
                 "Parcels without an ERP invoice are recorded in this result and the CSV only — " +
                 "no ERP document is created for them.") + "</p>" +
+            "<div class='ec-toolbar'><div class='ec-group'>" +
             "<button type='button' class='btn btn-default btn-sm ec-clearance-csv'>" +
-            __("Download CSV") + "</button> " +
+            __("Download CSV") + "</button>" +
             "<button type='button' class='btn btn-primary btn-sm ec-clearance-archive'>" +
-            __("Archive cleared parcels") + "</button>");
+            __("Archive cleared parcels") + "</button></div></div>");
         box.find(".ec-clearance-csv").on("click", () => {
             const url = URL.createObjectURL(new Blob([lastCsv], {type: "text/csv"}));
             const link = document.createElement("a");

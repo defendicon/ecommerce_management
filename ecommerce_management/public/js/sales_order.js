@@ -26,8 +26,8 @@
                     description: __("Use zero for a non-COD parcel.")},
                 {fieldtype: "Section Break"},
                 {fieldtype: "HTML", fieldname: "notice",
-                    options: __("Creates and submits the Delivery Note and invoice, " +
-                        "then records the shipment. Stock leaves the warehouse.")}
+                    options: "<div class='ec-ui'><div class='ec-summary'><p>" + __("Creates and submits the Delivery Note and invoice, " +
+                        "then records the shipment. Stock leaves the warehouse.") + "</p></div></div>"}
             ],
             primary_action_label: __("Review dispatch"),
             primary_action(values) {
@@ -71,10 +71,10 @@
     async function update(frm) {
         const doc = frm.doc;
         const generation = frm.__ec_so_generation = (frm.__ec_so_generation || 0) + 1;
-        frm.remove_custom_button(__("Dispatch Order"));
-        frm.remove_custom_button(__("View Shipment"));
-        frm.remove_custom_button(__("View Delivery Note"));
-        frm.remove_custom_button(__("View Invoice"));
+        frm.remove_custom_button(__("Dispatch Order"), __("Ecommerce"));
+        frm.remove_custom_button(__("View Shipment"), __("Ecommerce"));
+        frm.remove_custom_button(__("View Delivery Note"), __("Ecommerce"));
+        frm.remove_custom_button(__("View Invoice"), __("Ecommerce"));
         if (doc.docstatus !== 1 || !frappe.model.can_read("EC Shipment")) return;
         let state;
         try {
@@ -89,21 +89,21 @@
         if (state.shipment) {
             frm.dashboard.add_indicator(__("Dispatched") + " · " + esc(state.shipment), "green");
             frm.add_custom_button(__("View Shipment"),
-                () => frappe.set_route("Form", "EC Shipment", state.shipment));
+                () => frappe.set_route("Form", "EC Shipment", state.shipment), __("Ecommerce"));
             if (state.delivery_note) {
                 frm.add_custom_button(__("View Delivery Note"),
-                    () => frappe.set_route("Form", "Delivery Note", state.delivery_note));
+                    () => frappe.set_route("Form", "Delivery Note", state.delivery_note), __("Ecommerce"));
             }
             if (state.invoice) {
                 frm.add_custom_button(__("View Invoice"),
-                    () => frappe.set_route("Form", "Sales Invoice", state.invoice));
+                    () => frappe.set_route("Form", "Sales Invoice", state.invoice), __("Ecommerce"));
             }
         } else if (state.can_dispatch) {
             frm.dashboard.add_indicator(__("Not dispatched"), "orange");
             frm.add_custom_button(__("Dispatch Order"), () => {
                 if (frm.is_dirty()) return frappe.msgprint(__("Save the Sales Order first."));
                 dispatchDialog(frm, state);
-            });
+            }, __("Ecommerce"));
         }
     }
 

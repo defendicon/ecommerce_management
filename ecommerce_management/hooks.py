@@ -5,6 +5,9 @@ app_description = "Shopify orders, dispatch and multi-courier COD payout for ERP
 app_email = "135047084+defendicon@users.noreply.github.com"
 app_license = "Proprietary"
 required_apps = ["erpnext"]
+# One design language for every custom screen (dialogs, booking review,
+# badges, tabs, tables); scoped to .ec-ui / ec- classes, theme-aware.
+app_include_css = ["/assets/ecommerce_management/css/ecommerce_management.css"]
 before_install = "ecommerce_management.setup.preflight"
 after_install = "ecommerce_management.setup.install"
 after_migrate = "ecommerce_management.setup.install"
