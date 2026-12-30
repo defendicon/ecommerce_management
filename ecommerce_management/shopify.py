@@ -35,6 +35,25 @@ def api_version(value):
     return version
 
 
+def _error_detail(body):
+    """Extract Shopify's own error message, without echoing payload data."""
+    try:
+        payload = json.loads(body)
+    except (ValueError, TypeError):
+        return ""
+    errors = payload.get("errors") if isinstance(payload, dict) else None
+    if isinstance(errors, str):
+        detail = errors
+    elif isinstance(errors, dict):
+        detail = "; ".join(f"{key}: {', '.join(map(str, value)) if isinstance(value, list) else value}"
+                           for key, value in errors.items())
+    elif isinstance(errors, list):
+        detail = "; ".join(map(str, errors))
+    else:
+        return ""
+    return " Shopify said: " + detail.strip()[:300]
+
+
 def exchange_token(store_url, client_id, client_secret, *, now=None,
                    connection_factory=HTTPSConnection):
     """Exchange Dev Dashboard client credentials for a short-lived token.
@@ -195,8 +214,8 @@ def fetch_orders(store_url, token, version=None, *, limit=50, connection_factory
         if len(body) > MAX_RESPONSE:
             raise ValueError("Shopify response was too large.")
         if response.status != 200:
-            raise ValueError(f"Shopify rejected the request (HTTP {response.status}). "
-                             "Check the store URL, token and app permissions.")
+            raise ValueError(f"Shopify rejected the request (HTTP {response.status})."
+                             + _error_detail(body))
         payload = json.loads(body)
     except (OSError, ValueError) as error:
         if isinstance(error, ValueError) and str(error).startswith(("Shopify", "Set ", "Check ")):
@@ -228,8 +247,8 @@ def fetch_order(store_url, token, version, order_id, *, connection_factory=HTTPS
         if len(body) > MAX_RESPONSE:
             raise ValueError("Shopify response was too large.")
         if response.status != 200:
-            raise ValueError(f"Shopify rejected the request (HTTP {response.status}). "
-                             "Check the store URL, token and app permissions.")
+            raise ValueError(f"Shopify rejected the request (HTTP {response.status})."
+                             + _error_detail(body))
         payload = json.loads(body)
     except (OSError, ValueError) as error:
         if isinstance(error, ValueError) and str(error).startswith(("Shopify", "Set ", "Check ", "Choose")):
