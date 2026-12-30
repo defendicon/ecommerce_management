@@ -1,16 +1,19 @@
 """Shopify <-> ERPNext product sync, keyed by SKU.
 
 Mapping principle: the SKU is the shared identity. A Shopify variant SKU
-equals the ERP Item code; names and prices sync in whichever direction the
-user explicitly runs, for selected rows only, after a preview. Nothing is
-ever deleted on either side, and inventory quantities are not synced yet.
+equals the ERP Item code; names sync in whichever direction the user
+explicitly runs, for selected rows only, after a preview. Prices never
+sync in either direction: online (Shopify) prices differ from retail
+prices, so a Shopify price appears only on imported Sales Order/invoice
+lines and is never saved to the Item master, and the ERP retail price is
+never pushed to Shopify. Nothing is ever deleted on either side, and
+inventory quantities are not synced yet.
 
 Writing to Shopify (SKU write-back for empty-SKU variants, pushing ERP
 items) needs the ``write_products`` scope on the Shopify app; listing and
 creating ERP items work with ``read_products`` alone.
 """
 from collections import Counter
-from decimal import Decimal, InvalidOperation
 
 import frappe
 
@@ -26,12 +29,6 @@ def _get(row, key):
     return row.get(key) if isinstance(row, dict) else getattr(row, key, None)
 
 
-def _money(value):
-    try:
-        return Decimal(str(value or 0)).quantize(Decimal(".01"))
-    except (InvalidOperation, ValueError):
-        return Decimal(0)
-
 
 def _display_name(product, variant):
     title = product["title"]
@@ -43,7 +40,7 @@ def _display_name(product, variant):
 def classify(products, items):
     """Classify Shopify variants against ERP items. Pure; no Frappe calls.
 
-    ``items`` are dicts/objects with name, item_name, standard_rate and the
+    ``items`` are dicts/objects with name, item_name and the
     custom_ec_shopify_product_id / custom_ec_shopify_variant_id link fields.
     Returns (rows, mapped_item_codes).
     """
@@ -68,7 +65,7 @@ def classify(products, items):
                 product_status=product["status"], sku=sku, suggested_sku="",
                 price=str(variant["price"]), inventory=variant["inventory_quantity"],
                 barcode=variant["barcode"], item_code="", item_name="",
-                item_price="", diff=[], status="", note="",
+                diff=[], status="", note="",
             )
             if sku and sku_counts[sku] > 1:
                 row.update(status="duplicate_sku",
@@ -83,12 +80,11 @@ def classify(products, items):
                 item = linked if linked is not None else by_sku
                 name = _display_name(product, variant)
                 row.update(status="mapped", item_code=_get(item, "name"),
-                           item_name=_get(item, "item_name") or "",
-                           item_price=str(_money(_get(item, "standard_rate"))))
+                           item_name=_get(item, "item_name") or "")
+                # Name diff only: online and retail prices differ on
+                # purpose, so a price difference is not a sync diff.
                 if (_get(item, "item_name") or "") != name:
                     row["diff"].append("name")
-                if _money(_get(item, "standard_rate")) != variant["price"]:
-                    row["diff"].append("price")
                 mapped.add(_get(item, "name"))
             elif sku:
                 row.update(status="missing_in_erp",
@@ -106,7 +102,7 @@ def classify(products, items):
 def _erp_items():
     return frappe.get_list(
         "Item",
-        fields=["name", "item_name", "standard_rate", "is_stock_item", "disabled",
+        fields=["name", "item_name", "is_stock_item", "disabled",
                 "custom_ec_shopify_product_id", "custom_ec_shopify_variant_id"],
         limit_page_length=1000)
 
@@ -128,8 +124,7 @@ def list_product_sync():
     items = _erp_items()
     rows, mapped = classify(products, items)
     excluded = {cfg.get("shipping_item"), cfg.get("fallback_item")}
-    erp_only = [dict(item_code=_get(item, "name"), item_name=_get(item, "item_name") or "",
-                     price=str(_money(_get(item, "standard_rate"))))
+    erp_only = [dict(item_code=_get(item, "name"), item_name=_get(item, "item_name") or "")
                 for item in items
                 if _get(item, "name") not in mapped
                 and _get(item, "is_stock_item") and not _get(item, "disabled")
@@ -213,9 +208,10 @@ def create_items_from_shopify(selection):
                                  "Add the write_products scope, release a new app "
                                  "version and re-approve it on the store.")
             doc = frappe.new_doc("Item")
+            # No standard_rate: the Shopify online price must not be
+            # saved into the item master (retail price differs).
             doc.update(dict(item_code=sku, item_name=_display_name(product, variant),
                             item_group=group, is_stock_item=1,
-                            standard_rate=float(variant["price"]),
                             custom_ec_shopify_product_id=product["id"],
                             custom_ec_shopify_variant_id=variant_id))
             doc.insert()
@@ -227,7 +223,7 @@ def create_items_from_shopify(selection):
 
 @frappe.whitelist(methods=["POST"])
 def update_items_from_shopify(variant_ids):
-    """Update ERP item name/price from Shopify for selected mapped variants."""
+    """Update ERP item name (never price) from Shopify for mapped variants."""
     frappe.has_permission("Item", ptype="write", throw=True)
     selected = [str(value) for value in _selection(variant_ids, "Shopify variants")]
     cfg = _settings()
@@ -249,7 +245,6 @@ def update_items_from_shopify(variant_ids):
             doc = frappe.get_doc("Item", code)
             doc.check_permission("write")
             doc.item_name = _display_name(product, variant)
-            doc.standard_rate = float(variant["price"])
             doc.custom_ec_shopify_product_id = product["id"]
             doc.custom_ec_shopify_variant_id = variant_id
             doc.save()
@@ -263,10 +258,12 @@ def update_items_from_shopify(variant_ids):
 def push_items_to_shopify(item_codes):
     """Create or update Shopify products from selected ERP Items.
 
-    New products are created as drafts. Linked items update variant
-    SKU/price (and the product title for single-variant products). An
-    unlinked item whose SKU already exists in Shopify adopts that variant.
-    Nothing is deleted on either side.
+    New products are created as drafts with variant price 0.00; the
+    online price is set in Shopify before publishing. Linked items update
+    variant SKU only (and the product title for single-variant products).
+    An unlinked item whose SKU already exists in Shopify adopts that
+    variant. The ERP retail price is never pushed, and an existing
+    Shopify variant price is never overwritten. Nothing is deleted.
     """
     frappe.has_permission("Item", ptype="write", throw=True)
     selected = [str(value) for value in _selection(item_codes, "ERP items")]
@@ -288,9 +285,6 @@ def push_items_to_shopify(item_codes):
         try:
             doc = frappe.get_doc("Item", code)
             doc.check_permission("write")
-            price = _money(doc.get("standard_rate"))
-            if price <= 0:
-                frappe.throw("Set a positive Standard Rate on the Item first.")
             variant_id = str(doc.get("custom_ec_shopify_variant_id") or "")
             if variant_id:
                 if variant_id not in index:
@@ -298,7 +292,7 @@ def push_items_to_shopify(item_codes):
                                  "clear the link fields on the Item to re-push.")
                 product, variant = index[variant_id]
                 update_variant(cfg.shopify_store_url, token, version, variant_id,
-                               sku=code, price=price)
+                               sku=code)
                 if len(product["variants"]) == 1 and product["title"] != doc.item_name:
                     update_product(cfg.shopify_store_url, token, version,
                                    product["id"], title=doc.item_name)
@@ -314,15 +308,14 @@ def push_items_to_shopify(item_codes):
                     "Item", {"custom_ec_shopify_variant_id": variant["id"]}, "name")
                 if owner and owner != code:
                     frappe.throw(f"Shopify variant is already linked to Item {owner}.")
-                update_variant(cfg.shopify_store_url, token, version, variant["id"],
-                               price=price)
+                # Adopt/link only: never overwrite the Shopify price.
                 doc.custom_ec_shopify_product_id = product["id"]
                 doc.custom_ec_shopify_variant_id = variant["id"]
                 doc.save()
                 result["status"] = "linked_existing"
                 continue
             created = create_product(cfg.shopify_store_url, token, version,
-                                     title=doc.item_name, sku=code, price=price)
+                                     title=doc.item_name, sku=code, price=0)
             doc.custom_ec_shopify_product_id = created["id"]
             doc.custom_ec_shopify_variant_id = created["variants"][0]["id"]
             doc.save()

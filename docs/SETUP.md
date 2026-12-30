@@ -142,9 +142,23 @@ payout vouchers) and any courier-specific accounts.
 ## 5. Product sync by SKU (do this before importing orders)
 
 **Mapping principle: the SKU is the shared identity.** A Shopify variant
-SKU equals the ERP Item code. Product names and prices sync in whichever
-direction you run; identity never depends on the title, so renaming a
-product on either side never breaks the mapping. Each ERP Item also stores
+SKU equals the ERP Item code. Product names sync in whichever direction
+you run; identity never depends on the title, so renaming a product on
+either side never breaks the mapping.
+
+**Price rule: prices never sync in either direction.** Online (Shopify)
+prices differ from retail market prices, so:
+
+- A Shopify price appears **only on the imported Sales Order/invoice
+  lines** (so the COD total is right). It is never saved to the Item
+  master or any price list.
+- The ERP retail price (Standard Rate) is never pushed to Shopify, and an
+  existing Shopify variant price is never overwritten.
+- Product sync therefore moves **SKU and name only**. The Shopify price in
+  the dialog is shown for information only, and a price difference is
+  never flagged as a sync difference.
+- New Shopify products created from ERP are **drafts with variant price
+  0.00** — set the online price in Shopify admin before publishing. Each ERP Item also stores
 its Shopify product/variant IDs (read-only custom fields written by sync),
 which lets older orders import even if they still carry an empty SKU from
 before sync wrote one back.
@@ -156,7 +170,7 @@ Shopify variant is classified:
 
 | Status | Meaning | Action |
 | --- | --- | --- |
-| Mapped | SKU matches an ERP Item code, or the variant ID is linked. Name/price differences are flagged. | Optionally update ERP from Shopify, or push ERP name/price to Shopify. |
+| Mapped | SKU matches an ERP Item code, or the variant ID is linked. Name differences are flagged (price differences are expected and ignored). | Optionally update the ERP name from Shopify, or push ERP name/SKU to Shopify. |
 | Missing in ERP | SKU exists in Shopify, no ERP Item with that code. | Tick and **Create selected in ERP**. |
 | Empty SKU | The Shopify variant has no SKU, so orders for it cannot import by SKU. A suggested SKU (from the title) is prefilled and editable. | Confirm/edit the SKU, tick, **Create selected in ERP**. The SKU is written back to Shopify first, then the ERP Item is created with that code. |
 | Duplicate SKU | The same SKU is on more than one Shopify variant. | Fix the SKUs in Shopify admin, then Refresh. Sync will not guess. |
@@ -164,10 +178,11 @@ Shopify variant is classified:
 
 Below the Shopify table, **ERP items not on Shopify** lists stock items
 with no mapping. Tick and **Push selected to Shopify (draft)** to create
-them in Shopify as draft products (variant SKU = Item code, price =
-Standard Rate); activate them in Shopify admin when ready. Pushing an
-already-mapped item updates its Shopify variant SKU/price and, for
-single-variant products, the title. If an unlinked Item's SKU already
+them in Shopify as draft products (variant SKU = Item code, price 0.00);
+set the online price and activate them in Shopify admin when ready — the
+ERP retail price is not pushed. Pushing an already-mapped item updates
+its Shopify variant SKU and, for single-variant products, the title; the
+Shopify price is never overwritten. If an unlinked Item's SKU already
 exists in Shopify, push adopts and links that variant instead of creating
 a duplicate.
 
@@ -180,12 +195,14 @@ Rules and limits:
   with HTTP 403 and no ERP item is created for an empty-SKU row, so fixing
   the scope and retrying is clean.
 - Creating ERP items needs a **Default Item Group** in EC Settings (or an
-  existing `Products` group). Created items are stock items with
-  Standard Rate from the Shopify price. Existing items are linked, never
-  overwritten; use **Update ERP name/price from Shopify** explicitly if
-  you want Shopify to win.
-- Name/price conflicts are never auto-resolved: the preview flags the
-  difference and you choose the direction per selected row.
+  existing `Products` group). Created items are stock items with **no
+  Standard Rate taken from Shopify** — set the retail price in ERP
+  yourself. Existing items are linked, never overwritten; use
+  **Update ERP name from Shopify** explicitly if you want the Shopify
+  name to win (it changes the name only, never the price).
+- Name conflicts are never auto-resolved: the preview flags the
+  difference and you choose the direction per selected row. Prices are
+  not compared at all.
 - **Inventory quantities are not synced yet.** Shopify inventory is shown
   for reference only; ERP stock moves through Delivery Notes and returns.
 - The dialog loads up to 1,000 Shopify products (250 per page) and shows
@@ -206,7 +223,9 @@ Rules and limits:
    order and choose **Import selected as Sales Orders**.
 4. Each order becomes a submitted Sales Order against the Shopify
    customer, with buyer name, phone, address and Shopify order ID/name on
-   custom fields. Amounts are re-fetched from Shopify at import. If the
+   custom fields. Amounts are re-fetched from Shopify at import; the
+   Shopify price goes on the Sales Order lines only and is never saved
+   to the Item master or a price list. If the
    ERP total differs from the Shopify total by more than PKR 1, the import
    is rejected so tax/discount setup mistakes surface early.
 

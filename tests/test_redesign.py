@@ -234,6 +234,11 @@ class ShopifyImport(unittest.TestCase):
         self.assertEqual([(row.item_code, row.qty, row.rate) for row in self.doc.items],
                          [("ITEM-1", 1, 1199.0), ("SHIP", 1, 250.0)])
         self.assertEqual(self.doc.items[0].warehouse, "Main")
+        # Price rule: the Shopify online price lives on the order line
+        # only; import never fetches or saves an Item (no standard_rate
+        # is written to the item master).
+        self.db.get_doc.assert_not_called()
+        self.db.db.set_value.assert_not_called()
 
     def test_duplicate_rejected(self):
         self.db.db.get_value.return_value = "SO-9"
@@ -627,7 +632,10 @@ class ProductSyncApi(unittest.TestCase):
         self.assertEqual(mapped, {"ITEM-1"})
         changed = [product_row(item_name="Old Name", standard_rate=999)]
         rows, _ = self.api.classify(self.products, changed)
-        self.assertEqual(rows[0]["diff"], ["name", "price"])
+        # Name diff only: online vs retail price difference is expected
+        # and must not be flagged or synced.
+        self.assertEqual(rows[0]["diff"], ["name"])
+        self.assertNotIn("item_price", rows[0])
         duplicate = [normalize_product(dict(
             RAW_PRODUCT, variants=[dict(RAW_PRODUCT["variants"][0]),
                                    dict(RAW_PRODUCT["variants"][0], id=558)]))]
@@ -655,6 +663,9 @@ class ProductSyncApi(unittest.TestCase):
         self.assertEqual([doc.item_code for doc in self.created], ["NEW-1", "GLOW-BLUE"])
         self.assertEqual(self.created[1].item_name, "Glow Combo (Blue)")
         self.assertEqual(self.created[1].custom_ec_shopify_variant_id, "556")
+        for doc in self.created:
+            self.assertFalse(hasattr(doc, "standard_rate"),
+                             "Shopify price must not be saved to the Item")
         self.assertEqual(self.written[0][1]["sku"], "GLOW-BLUE")
         # Existing item is linked, never overwritten or recreated.
         results = self.api.create_items_from_shopify([{"variant_id": "555", "sku": "OTHER-1"}])
@@ -691,9 +702,15 @@ class ProductSyncApi(unittest.TestCase):
         doc = self._item_doc(name="NEW-9", item_name="New Thing", standard_rate=500)
         self.db.get_doc.return_value = doc
         self.products = []
-        self.api.create_product = lambda *a, **kw: normalize_product(RAW_PRODUCT)
+        created_with = {}
+        def fake_create(*a, **kw):
+            created_with.update(kw)
+            return normalize_product(RAW_PRODUCT)
+        self.api.create_product = fake_create
         results = self.api.push_items_to_shopify(["NEW-9"])
         self.assertEqual(results[0]["status"], "created_draft")
+        # Draft with 0.00: ERP retail price is never pushed online.
+        self.assertEqual(created_with["price"], 0)
         self.assertEqual(doc.custom_ec_shopify_variant_id, "555")
         self.assertTrue(doc.saved)
         # Linked item updates variant and single-variant title.
@@ -705,12 +722,17 @@ class ProductSyncApi(unittest.TestCase):
         results = self.api.push_items_to_shopify(["NEW-9"])
         self.assertEqual(results[0]["status"], "updated")
         self.assertEqual(titles, ["New Thing"])
+        # Linked update sends SKU only; Shopify price is never overwritten.
+        self.assertEqual(self.written[-1][1], {"sku": "NEW-9"})
         # Unlinked item whose SKU already exists in Shopify adopts it.
         doc2 = self._item_doc(name="ITEM-1")
         self.db.get_doc.return_value = doc2
+        written_before = len(self.written)
         results = self.api.push_items_to_shopify(["ITEM-1"])
         self.assertEqual(results[0]["status"], "linked_existing")
         self.assertEqual(doc2.custom_ec_shopify_variant_id, "555")
+        # Adopting an existing variant writes nothing to Shopify.
+        self.assertEqual(len(self.written), written_before)
 
     def test_update_items_from_shopify(self):
         doc = self._item_doc(item_name="Old", standard_rate=1)
@@ -719,7 +741,8 @@ class ProductSyncApi(unittest.TestCase):
         results = self.api.update_items_from_shopify(["555"])
         self.assertEqual(results[0]["status"], "updated")
         self.assertEqual(doc.item_name, "Glow Combo (Red)")
-        self.assertEqual(doc.standard_rate, 1199.0)
+        # Name only: ERP retail price is never overwritten by Shopify.
+        self.assertEqual(doc.standard_rate, 1)
         self.assertTrue(doc.saved)
 
 

@@ -69,10 +69,12 @@
             }).join("");
             const erpBody = erpOnly.map((item, i) =>
                 "<tr><td><input type='checkbox' class='ec-erp-item' value='" + i + "'></td><td>" +
-                esc(item.item_code) + "</td><td>" + esc(item.item_name) + "</td><td>" +
-                esc(item.price) + "</td></tr>").join("");
+                esc(item.item_code) + "</td><td>" + esc(item.item_name) + "</td></tr>").join("");
             box.html(
                 "<p>" + __("SKU is the shared identity: Shopify variant SKU = ERP Item code. " +
+                    "Only SKU and name sync — prices never sync in either direction, because " +
+                    "online and retail prices differ. The Shopify price shown is information " +
+                    "only; it appears on imported order lines, never in the Item master. " +
                     "Preview first; only selected rows change, and nothing is deleted. " +
                     "Writing to Shopify needs the write_products scope.") + "</p>" +
                 "<div style='display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px'>" +
@@ -80,14 +82,14 @@
                 "<button type='button' class='btn btn-primary btn-xs ec-create'>" +
                 __("Create selected in ERP") + "</button>" +
                 "<button type='button' class='btn btn-default btn-xs ec-update-erp'>" +
-                __("Update ERP name/price from Shopify") + "</button>" +
+                __("Update ERP name from Shopify") + "</button>" +
                 "<button type='button' class='btn btn-default btn-xs ec-push-mapped'>" +
-                __("Push ERP name/price to Shopify") + "</button>" +
+                __("Push ERP name/SKU to Shopify") + "</button>" +
                 "<span class='ec-count text-muted'></span></div>" +
                 (rows.length
                     ? "<div class='table-responsive' style='max-height:42vh;overflow:auto'>" +
                       "<table class='table table-bordered'><thead><tr><th></th><th>" + __("Shopify product") +
-                      "</th><th>SKU</th><th>" + __("Price PKR") + "</th><th>" + __("ERP Item") +
+                      "</th><th>SKU</th><th>" + __("Shopify price PKR (info only)") + "</th><th>" + __("ERP Item") +
                       "</th><th>" + __("Status") + "</th></tr></thead><tbody>" + body +
                       "</tbody></table></div>" +
                       (message.total_rows > rows.length
@@ -98,7 +100,7 @@
                 (erpOnly.length
                     ? "<div class='table-responsive' style='max-height:24vh;overflow:auto'>" +
                       "<table class='table table-bordered'><thead><tr><th></th><th>" + __("Item code (SKU)") +
-                      "</th><th>" + __("Item name") + "</th><th>" + __("Standard Rate PKR") +
+                      "</th><th>" + __("Item name") +
                       "</th></tr></thead><tbody>" + erpBody + "</tbody></table></div>" +
                       "<button type='button' class='btn btn-primary btn-xs ec-push-erp'>" +
                       __("Push selected to Shopify (draft)") + "</button>"
@@ -117,7 +119,8 @@
                 confirmRun(__("Create {0} ERP Items from Shopify?", [selected.length]),
                     selected.length,
                     __("Empty-SKU rows use the SKU in the box and write it back to Shopify " +
-                       "(write_products scope required). Existing items are linked, never overwritten."),
+                       "(write_products scope required). Existing items are linked, never " +
+                       "overwritten. Shopify prices are not saved to the Item master."),
                     () => run("ecommerce_management.products.create_items_from_shopify", {
                         selection: JSON.stringify(selected.map(row => ({
                             variant_id: row.variant_id,
@@ -131,7 +134,8 @@
                 const selected = selectedRows().filter(row => row.status === "mapped");
                 confirmRun(__("Update {0} ERP items from Shopify?", [selected.length]),
                     selected.length,
-                    __("Item name and Standard Rate will be overwritten from Shopify."),
+                    __("Item name will be overwritten from Shopify. Prices are not synced; " +
+                       "the ERP retail price stays untouched."),
                     () => run("ecommerce_management.products.update_items_from_shopify", {
                         variant_ids: JSON.stringify(selected.map(row => row.variant_id))
                     }, __("Update ERP from Shopify")));
@@ -140,8 +144,9 @@
                 const selected = selectedRows().filter(row => row.status === "mapped");
                 confirmRun(__("Push {0} ERP items to Shopify?", [selected.length]),
                     selected.length,
-                    __("Shopify variant SKU/price (and single-variant product title) will be " +
-                       "overwritten from ERP. write_products scope required."),
+                    __("Shopify variant SKU (and single-variant product title) will be " +
+                       "updated from ERP. Shopify prices are never overwritten. " +
+                       "write_products scope required."),
                     () => run("ecommerce_management.products.push_items_to_shopify", {
                         item_codes: JSON.stringify(selected.map(row => row.item_code))
                     }, __("Push to Shopify")));
@@ -150,8 +155,9 @@
                 const selected = selectedErp();
                 confirmRun(__("Push {0} ERP items to Shopify?", [selected.length]),
                     selected.length,
-                    __("New products are created as drafts; activate them in Shopify admin. " +
-                       "write_products scope required."),
+                    __("New products are created as drafts with price 0.00; set the online " +
+                       "price in Shopify admin before activating them. The ERP retail " +
+                       "price is not pushed. write_products scope required."),
                     () => run("ecommerce_management.products.push_items_to_shopify", {
                         item_codes: JSON.stringify(selected.map(item => item.item_code))
                     }, __("Push to Shopify")));
