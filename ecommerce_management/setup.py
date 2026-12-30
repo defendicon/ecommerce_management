@@ -9,26 +9,39 @@ def install():
         frappe.qb.update(table).set(table.courier, "PostEx").where(
             table.courier.isnull() | (table.courier == "")).run()
 
-    fields = []
-    previous = "customer"
-    for key, label, kind in [
-        ("order", "Shopify Order ID", "Data"),
-        ("buyer", "Online Buyer", "Data"),
-        ("phone", "Online Phone", "Data"),
-        ("cn", "Courier Tracking Number", "Data"),
-        ("fee", "Booking Charges (PKR)", "Currency"),
-        ("terms", "Booking Terms", "Select"),
-    ]:
-        name = "custom_ec_" + key
-        field = dict(fieldname=name, label=label, fieldtype=kind, insert_after=previous,
-                     no_copy=1, in_standard_filter=int(kind == "Data"))
-        if key == "terms":
-            field["options"] = "\nCredit\nPaid at booking\nAlready Accounted"
-        if key in ("cn", "fee", "terms"):
-            field["allow_on_submit"] = 1
-        fields.append(field)
-        previous = name
-    create_custom_fields({"Sales Invoice": fields}, update=True)
+    def custom_fields(specs):
+        fields, previous = [], "customer"
+        for key, label, kind in specs:
+            name = "custom_ec_" + key
+            field = dict(fieldname=name, label=label, fieldtype=kind, insert_after=previous,
+                         no_copy=1, in_standard_filter=int(kind == "Data"))
+            if key == "terms":
+                field["options"] = "\nCredit\nPaid at booking\nAlready Accounted"
+            if key in ("cn", "fee", "terms"):
+                field["allow_on_submit"] = 1
+            fields.append(field)
+            previous = name
+        return fields
+
+    create_custom_fields({
+        "Sales Invoice": custom_fields([
+            ("order", "Shopify Order ID", "Data"),
+            ("buyer", "Online Buyer", "Data"),
+            ("phone", "Online Phone", "Data"),
+            ("address", "Online Address", "Small Text"),
+            ("cn", "Courier Tracking Number", "Data"),
+            ("fee", "Booking Charges (PKR)", "Currency"),
+            ("terms", "Booking Terms", "Select"),
+        ]),
+        "Sales Order": custom_fields([
+            ("shopify_order_id", "Shopify Order ID", "Data"),
+            ("shopify_order_name", "Shopify Order", "Data"),
+            ("buyer", "Online Buyer", "Data"),
+            ("phone", "Online Phone", "Data"),
+            ("address", "Online Address", "Small Text"),
+            ("cn", "Courier Tracking Number", "Data"),
+        ]),
+    }, update=True)
 
 
 def preflight():
@@ -38,10 +51,13 @@ def preflight():
                  "EC Cutting Line", "EC Booking Review"):
         if frappe.db.exists("DocType", name):
             frappe.throw(f"Existing DocType {name}. Review before installing.")
-    meta = frappe.get_meta("Sales Invoice")
-    for key in ("order", "buyer", "phone", "cn", "fee", "terms"):
-        if meta.has_field("custom_ec_" + key):
-            frappe.throw(f"Existing custom_ec_{key} field. Review before installing.")
+    for doctype, keys in (("Sales Invoice", ("order", "buyer", "phone", "address", "cn", "fee", "terms")),
+                          ("Sales Order", ("shopify_order_id", "shopify_order_name", "buyer",
+                                           "phone", "address", "cn"))):
+        meta = frappe.get_meta(doctype)
+        for key in keys:
+            if meta.has_field("custom_ec_" + key):
+                frappe.throw(f"Existing custom_ec_{key} field on {doctype}. Review before installing.")
     for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management")):
         if frappe.db.exists(kind, name):
             frappe.throw(f"Existing {kind} {name}. Review before installing.")
@@ -55,9 +71,26 @@ def verify_install():
         if not frappe.get_meta(name).fields:
             raise RuntimeError(name)
     meta = frappe.get_meta("Sales Invoice")
-    for key in ("order", "buyer", "phone", "cn", "fee", "terms"):
+    for key in ("order", "buyer", "phone", "address", "cn", "fee", "terms"):
         if not meta.has_field("custom_ec_" + key):
             raise RuntimeError("Missing invoice field " + key)
+    order_meta = frappe.get_meta("Sales Order")
+    for key in ("shopify_order_id", "shopify_order_name", "buyer", "phone", "address", "cn"):
+        if not order_meta.has_field("custom_ec_" + key):
+            raise RuntimeError("Missing Sales Order field " + key + "; run bench migrate")
+    for field in ("shopify_store_url", "shopify_client_id", "shopify_client_secret",
+                  "shopify_access_token", "shopify_api_version",
+                  "shipping_item", "fallback_item", "invoice_on_dispatch",
+                  "rounding_tolerance", "rounding_account", "dispatch_warehouse"):
+        if not frappe.get_meta("EC Settings").has_field(field):
+            raise RuntimeError("Reload EC Settings: missing " + field)
+    for field in ("sales_order", "delivery_note"):
+        if not frappe.get_meta("EC Shipment").has_field(field):
+            raise RuntimeError("Reload EC Shipment: missing " + field)
+    if not frappe.get_meta("EC Settlement").has_field("rounding"):
+        raise RuntimeError("Reload EC Settlement: missing rounding")
+    if not frappe.get_meta("EC Cutting Line").has_field("auto_allocated"):
+        raise RuntimeError("Reload EC Cutting Line: missing auto_allocated")
     for kind, name in (("Report", "EC COD Overview"), ("Workspace", "Ecommerce Management")):
         if not frappe.db.exists(kind, name):
             raise RuntimeError("Missing " + name)
@@ -91,6 +124,16 @@ def seed_couriers(frappe):
     """Frappe validates singleton links before after_install, so seed before setting the link."""
     for courier in ("PostEx", "TCS"):
         if not frappe.db.exists("EC Courier", courier):
-            frappe.get_doc(dict(doctype="EC Courier", courier_name=courier, enabled=1)).insert()
+            data = dict(doctype="EC Courier", courier_name=courier, enabled=1)
+            if courier == "PostEx":
+                # Voucher withholding defaults; verify against each payout voucher.
+                data.update(calculate_tax=1, income_rate=2, sales_rate=2)
+            frappe.get_doc(data).insert()
+        elif courier == "PostEx":
+            row = frappe.db.get_value("EC Courier", "PostEx",
+                                      ["calculate_tax", "income_rate", "sales_rate"], as_dict=True)
+            if row and not row.calculate_tax and not row.income_rate and not row.sales_rate:
+                frappe.db.set_value("EC Courier", "PostEx",
+                                    {"calculate_tax": 1, "income_rate": 2, "sales_rate": 2})
     if not frappe.db.get_single_value("EC Settings", "default_courier"):
         frappe.db.set_single_value("EC Settings", "default_courier", "PostEx")

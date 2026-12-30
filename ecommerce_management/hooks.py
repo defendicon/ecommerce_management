@@ -1,14 +1,16 @@
 app_name = "ecommerce_management"
 app_title = "Ecommerce Management"
 app_publisher = "defendicon"
-app_description = "Shopify and multi-courier COD review"
+app_description = "Shopify orders, dispatch and multi-courier COD payout for ERPNext"
 app_email = "135047084+defendicon@users.noreply.github.com"
 app_license = "Proprietary"
 required_apps = ["erpnext"]
 before_install = "ecommerce_management.setup.preflight"
 after_install = "ecommerce_management.setup.install"
 after_migrate = "ecommerce_management.setup.install"
-doctype_js = {"Sales Invoice": "public/js/invoice.js"}
+doctype_js = {"Sales Invoice": "public/js/invoice.js",
+              "Sales Order": "public/js/sales_order.js"}
+doctype_list_js = {"Sales Order": "public/js/shopify_orders.js"}
 scheduler_events = {"hourly": ["ecommerce_management.sync.poll"]}
 doc_events = {
     "Sales Invoice": {

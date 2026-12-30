@@ -1,0 +1,148 @@
+"""Shopify order dialog API: list pending orders and import confirmed ones.
+
+Import creates a submitted Sales Order against the configured Shopify
+customer. Amounts are always re-fetched from Shopify, never taken from the
+browser. Nothing here contacts the buyer; WhatsApp confirmation stays manual.
+"""
+from decimal import Decimal
+
+import frappe
+from frappe.utils import add_days, nowdate
+
+from .shopify import access_token, fetch_order, fetch_orders
+
+
+def _settings():
+    cfg = frappe.get_single("EC Settings")
+    if not cfg.company or not cfg.customer:
+        frappe.throw("Complete EC Settings first.")
+    if not cfg.get("shopify_store_url"):
+        frappe.throw("Set the Shopify store URL in EC Settings.")
+    return cfg
+
+
+def _token(cfg):
+    def password(field):
+        return cfg.get_password(field) if hasattr(cfg, "get_password") else None
+
+    try:
+        return access_token(cfg.shopify_store_url, cfg.get("shopify_client_id"),
+                            password("shopify_client_secret"),
+                            password("shopify_access_token"))
+    except ValueError as error:
+        frappe.throw(str(error))
+
+
+def _public(order, imported):
+    return dict(
+        id=order["id"], name=order["name"], created_at=order["created_at"],
+        financial_status=order["financial_status"],
+        fulfillment_status=order["fulfillment_status"],
+        buyer=order["buyer"], phone=order["phone"], city=order["city"],
+        items_count=order["items_count"], shipping=str(order["shipping"]),
+        total=str(order["total"]), currency=order["currency"],
+        already_imported=order["id"] in imported,
+        sales_order=imported.get(order["id"]),
+    )
+
+
+@frappe.whitelist(methods=["POST"])
+def list_shopify_orders(limit=50):
+    frappe.has_permission("Sales Order", ptype="create", throw=True)
+    cfg = _settings()
+    try:
+        orders = fetch_orders(cfg.shopify_store_url, _token(cfg),
+                              cfg.get("shopify_api_version"), limit=limit)
+    except ValueError as error:
+        frappe.throw(str(error))
+    imported = {}
+    if orders:
+        rows = frappe.get_list("Sales Order",
+                               filters={"custom_ec_shopify_order_id": ["in", [o["id"] for o in orders]]},
+                               fields=["name", "custom_ec_shopify_order_id"],
+                               limit_page_length=len(orders))
+        imported = {row.custom_ec_shopify_order_id: row.name for row in rows}
+    return [_public(order, imported) for order in orders]
+
+
+def _item_code(cfg, order, line):
+    sku = line["sku"]
+    if sku and frappe.db.exists("Item", sku):
+        return sku
+    if cfg.get("fallback_item"):
+        return cfg.fallback_item
+    frappe.throw(f"Order {order['name']}: no Item with code {sku or '(empty SKU)'} "
+                 f"for {line['title']}. Create the item or set a fallback item in EC Settings.")
+
+
+def _order_doc(cfg, order):
+    if order["currency"] and order["currency"] != "PKR":
+        frappe.throw(f"Order {order['name']} is in {order['currency']}; only PKR is supported.")
+    delivery_date = add_days(nowdate(), 3)
+    items, computed = [], Decimal(0)
+    for line in order["items"]:
+        net = line["rate"] * line["quantity"] - line["discount"]
+        if net < 0:
+            frappe.throw(f"Order {order['name']}: discount exceeds the line total.")
+        rate = (net / line["quantity"]).quantize(Decimal(".01"))
+        computed += rate * line["quantity"]
+        item = dict(item_code=_item_code(cfg, order, line), qty=line["quantity"],
+                    rate=float(rate), delivery_date=delivery_date,
+                    description=line["title"] + (f" ({line['variant']})" if line["variant"] else ""))
+        if cfg.get("dispatch_warehouse"):
+            item["warehouse"] = cfg.dispatch_warehouse
+        items.append(item)
+    if order["shipping"] > 0:
+        if not cfg.get("shipping_item"):
+            frappe.throw(f"Order {order['name']} has shipping charges. "
+                         "Set a shipping item in EC Settings before importing.")
+        shipping = dict(item_code=cfg.shipping_item, qty=1, rate=float(order["shipping"]),
+                        delivery_date=delivery_date)
+        if cfg.get("dispatch_warehouse"):
+            shipping["warehouse"] = cfg.dispatch_warehouse
+        items.append(shipping)
+        computed += order["shipping"]
+    if abs(computed - order["total"]) > Decimal("1"):
+        frappe.throw(f"Order {order['name']}: ERP total PKR {computed} does not match "
+                     f"Shopify total PKR {order['total']}. Check taxes, discounts and item prices.")
+    doc = frappe.new_doc("Sales Order")
+    doc.update(dict(
+        company=cfg.company, customer=cfg.customer, currency="PKR",
+        transaction_date=nowdate(), delivery_date=delivery_date, order_type="Sales",
+        custom_ec_shopify_order_id=order["id"], custom_ec_shopify_order_name=order["name"],
+        custom_ec_buyer=order["buyer"], custom_ec_phone=order["phone"],
+        custom_ec_address=order["address"],
+        remarks=order["note"] or None,
+    ))
+    for item in items:
+        doc.append("items", item)
+    return doc
+
+
+@frappe.whitelist(methods=["POST"])
+def import_shopify_orders(order_ids):
+    frappe.has_permission("Sales Order", ptype="create", throw=True)
+    ids = frappe.parse_json(order_ids) if isinstance(order_ids, str) else order_ids
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 20
+            or len({str(i) for i in ids}) != len(ids)):
+        frappe.throw("Select 1 to 20 distinct Shopify orders.")
+    cfg = _settings()
+    token = _token(cfg)
+    docs = []
+    for order_id in ids:
+        existing = frappe.db.get_value("Sales Order",
+                                       {"custom_ec_shopify_order_id": str(order_id)}, "name")
+        if existing:
+            frappe.throw(f"Shopify order {order_id} is already imported as {existing}.")
+        try:
+            order = fetch_order(cfg.shopify_store_url, token,
+                                cfg.get("shopify_api_version"), order_id)
+        except ValueError as error:
+            frappe.throw(str(error))
+        docs.append((order, _order_doc(cfg, order)))
+    created = []
+    for order, doc in docs:
+        doc.insert()
+        doc.submit()
+        created.append(dict(id=order["id"], name=order["name"], sales_order=doc.name))
+    return created

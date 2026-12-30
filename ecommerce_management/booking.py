@@ -72,7 +72,8 @@ def _amount(value):
 
 
 @frappe.whitelist(methods=["POST"])
-def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit", booking_journal=None):
+def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit", booking_journal=None,
+         sales_order=None, delivery_note=None):
     if not isinstance(courier, str) or not courier or not frappe.db.exists("EC Courier", {"name": courier, "enabled": 1}):
         frappe.throw("Choose an enabled courier.")
     sale = _invoice(invoice, lock=True)
@@ -109,6 +110,6 @@ def book(invoice, tracking, booking_date, fee, cod, courier, terms="Credit", boo
     sale.custom_ec_fee = charge
     sale.save()
     ship = frappe.new_doc("EC Shipment")
-    ship.update(dict(booking_journal=booking_journal or None, courier=courier, invoice=sale.name, tracking=cn, booking_date=day, terms=terms, fee=charge, cod=amount))
+    ship.update(dict(booking_journal=booking_journal or None, courier=courier, invoice=sale.name, tracking=cn, booking_date=day, terms=terms, fee=charge, cod=amount, sales_order=sales_order, delivery_note=delivery_note))
     ship.insert()
     return ship.name

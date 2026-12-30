@@ -107,6 +107,21 @@
       "options": "EC Booking Review",
       "read_only": 1,
       "no_copy": 1
+    },
+    {
+      "fieldname": "sales_order",
+      "label": "Sales Order",
+      "fieldtype": "Link",
+      "options": "Sales Order",
+      "read_only": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "delivery_note",
+      "label": "Delivery Note",
+      "fieldtype": "Link",
+      "options": "Delivery Note",
+      "read_only": 1
     }
   ],
   "permissions": [
@@ -147,6 +162,8 @@
     "return_received",
     "condition_notes",
     "slip",
-    "historical_review"
+    "historical_review",
+    "sales_order",
+    "delivery_note"
   ]
 }

@@ -23,7 +23,10 @@ class ECShipment(Document):
         sale = frappe.get_doc("Sales Invoice", self.invoice)
         sale.check_permission("read")
         settings = frappe.get_single("EC Settings")
-        if (sale.docstatus != 1 or sale.is_return or sale.currency != "PKR"
+        # A draft invoice is allowed only for dispatch-created shipments
+        # (invoice_on_dispatch off); settlement still requires a submitted sale.
+        draft_dispatch = sale.docstatus == 0 and self.get("sales_order")
+        if ((sale.docstatus != 1 and not draft_dispatch) or sale.is_return or sale.currency != "PKR"
                 or sale.company != settings.company or sale.customer != settings.customer
                 or not self.tracking or sale.custom_ec_cn != self.tracking):
             frappe.throw("Match the tracking number and configured PKR sale.")
@@ -31,7 +34,8 @@ class ECShipment(Document):
         money(self.fee)
         old = self.get_doc_before_save()
         if old and any(old.get(k) != self.get(k) for k in
-                       ("booking_journal", "courier", "tracking", "invoice", "terms", "fee", "cod", "booking_date")):
+                       ("booking_journal", "courier", "tracking", "invoice", "terms", "fee", "cod", "booking_date",
+                        "sales_order", "delivery_note")):
             frappe.throw("Booking details are locked after creation.")
         if self.is_new():
             if self.terms == "Already Accounted":

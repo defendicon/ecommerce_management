@@ -3,7 +3,8 @@
         receipt_account: __("Cash or bank receipt"),
         booking_account: __("Courier charges or clearing"),
         income_wh_account: __("Income tax withheld"),
-        sales_wh_account: __("Sales tax withheld")
+        sales_wh_account: __("Sales tax withheld"),
+        rounding_account: __("Cash rounding difference")
     };
 
     function ledgerQuery(company, key) {
@@ -100,6 +101,9 @@
             }
             frm.set_query("cost_center", () => ({filters: {company: frm.doc.company, is_group: 0, disabled: 0}}));
             frm.set_query("customer", () => ({filters: {disabled: 0}}));
+            frm.set_query("shipping_item", () => ({filters: {disabled: 0}}));
+            frm.set_query("fallback_item", () => ({filters: {disabled: 0}}));
+            frm.set_query("dispatch_warehouse", () => ({filters: {company: frm.doc.company, is_group: 0, disabled: 0}}));
         },
         refresh(frm) {
             if (frm.perm[0].write) frm.add_custom_button(__("Account Setup"), () => setupAccount(frm));

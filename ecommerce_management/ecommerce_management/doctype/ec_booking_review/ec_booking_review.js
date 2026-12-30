@@ -245,6 +245,50 @@ frappe.ui.form.on("EC Booking Review", {
             renderECParcels(frm);
         }
         if (["Accounts Manager", "System Manager"].some(r=>frappe.user.has_role(r))) {
+            frm.add_custom_button(__("Apply Statuses to Shipments"), async ()=>{
+                if (frm.is_dirty()) return frappe.msgprint(__("Save the review first."));
+                const review = frm.doc.name;
+                frappe.confirm(__("Update shipment statuses and charges from this file? " +
+                    "Settled and physically returned parcels are never overwritten."), async ()=>{
+                    const {message: result} = await frappe.call({
+                        method: "ecommerce_management.statement.apply_statuses",
+                        args: {review}, freeze: true
+                    });
+                    const esc = x=>frappe.utils.escape_html(String(x ?? ""));
+                    const exceptions = result.exceptions || [];
+                    frappe.msgprint(__("Shipments updated: {0}. Exceptions: {1}",
+                        [result.updated, exceptions.length]) +
+                        (exceptions.length ? "<br>" + exceptions.slice(0, 50)
+                            .map(r=>esc(r.cn) + " · " + esc(r.status) + " · " + esc(r.issue))
+                            .join("<br>") : ""));
+                    await renderECParcels(frm);
+                });
+            });
+            frm.add_custom_button(__("Create Payout Draft"), async ()=>{
+                if (frm.is_dirty()) return frappe.msgprint(__("Save the review first."));
+                const review = frm.doc.name;
+                frappe.prompt([
+                    {fieldname: "payment_id", label: __("Voucher Payment ID (optional)"),
+                        fieldtype: "Data",
+                        description: __("Leave empty to fill it in on the draft settlement.")},
+                    {fieldname: "posting_date", label: __("Payout date"), fieldtype: "Date",
+                        reqd: 1, default: frappe.datetime.get_today()}
+                ], async values=>{
+                    const {message: result} = await frappe.call({
+                        method: "ecommerce_management.statement.create_payout_draft",
+                        args: {review, ...values}, freeze: true
+                    });
+                    const esc = x=>frappe.utils.escape_html(String(x ?? ""));
+                    const exceptions = result.exceptions || [];
+                    frappe.msgprint(__("Draft settlement {0}: {1} collections, gross PKR {2}, " +
+                        "expected before cutting PKR {3}. Enter the handwritten cutting " +
+                        "and cash received, then submit.",
+                        [result.settlement, result.collections, result.gross, result.expected]) +
+                        (exceptions.length ? "<br>" + exceptions.slice(0, 50)
+                            .map(r=>esc(r.cn) + " · " + esc(r.issue)).join("<br>") : ""));
+                    frappe.set_route("Form", "EC Settlement", result.settlement);
+                }, __("Weekly payout"), __("Create draft"));
+            });
             frm.add_custom_button(__("Match Deliveries"), async ()=>{
                 if (frm.is_dirty()) return frappe.msgprint(__("Save the review first."));
                 const review = frm.doc.name;

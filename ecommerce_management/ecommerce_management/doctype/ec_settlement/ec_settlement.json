@@ -49,8 +49,8 @@
       "fieldname": "voucher_cutting",
       "fieldtype": "Currency",
       "precision": "2",
-      "label": "Total Cutting Without CN Breakdown",
-      "description": "Draft only. Enter the handwritten total once. Leave individual cuttings empty."
+      "label": "Handwritten Total Cutting (Lump Sum)",
+      "description": "Enter the handwritten total once. It is allocated oldest-first across unpaid credit booking charges. Leave individual cuttings empty."
     },
     {
       "fieldname": "calculate_tax",
@@ -138,6 +138,14 @@
       "options": "EC Settlement",
       "read_only": 1,
       "no_copy": 1
+    },
+    {
+      "fieldname": "rounding",
+      "label": "Cash Rounding",
+      "fieldtype": "Currency",
+      "read_only": 1,
+      "precision": "2",
+      "description": "Received minus expected, when within the EC Settings tolerance. Posted to the rounding account."
     }
   ],
   "permissions": [
@@ -188,6 +196,7 @@
     "cutting",
     "expected",
     "difference",
+    "rounding",
     "payment_entry",
     "amended_from"
   ]

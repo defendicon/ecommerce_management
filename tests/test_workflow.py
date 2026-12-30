@@ -58,7 +58,9 @@ class Voucher(unittest.TestCase):
         self.m.calculate(self.doc)
         self.assertEqual(self.doc.expected, 780)
 
-    def test_total_only_draft(self):
+    def test_lump_cutting_allocates_and_posts(self):
+        self.db.get_list.return_value = [NS(name=cn, booking_date=1, historical_review=None)
+                                         for cn in ("A", "B", "C")]
         self.doc.docstatus = 0
         self.doc.cuttings = []
         self.doc.voucher_cutting = 180
@@ -68,8 +70,11 @@ class Voucher(unittest.TestCase):
         self.m.calculate(self.doc)
         self.assertEqual((self.doc.expected, self.doc.difference, self.doc.income_wh,
                           self.doc.sales_wh, self.doc.cutting), (780, 0, 20, 20, 180))
+        self.assertEqual([(row.shipment, row.amount, row.auto_allocated)
+                          for row in self.doc.cuttings], [("A", 180.0, 1)])
         self.doc.docstatus = 1
-        self.reject()
+        self.m.post(self.doc)
+        self.pe.submit.assert_called_once()
 
     def test_double_cutting(self):
         self.doc.docstatus = 0

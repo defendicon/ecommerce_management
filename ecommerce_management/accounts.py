@@ -1,7 +1,7 @@
 """Validation shared by EC Settings and the settlement posting path."""
 
 RECEIPT = "receipt_account"
-DEDUCTIONS = ("booking_account", "income_wh_account", "sales_wh_account")
+DEDUCTIONS = ("booking_account", "income_wh_account", "sales_wh_account", "rounding_account")
 
 
 def check_ledger(field, account, company):
