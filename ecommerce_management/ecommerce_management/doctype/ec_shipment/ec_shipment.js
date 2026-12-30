@@ -45,7 +45,8 @@ frappe.ui.form.on("EC Shipment", {
         // and deleted, and clears the CN from the order and invoice.
         if (frm.is_new() || frm.is_dirty() || frm.doc.historical_review) return;
         if (!frm.has_perm("delete")) return;
-        frm.add_custom_button(__("Cancel / Delete Shipment"), () => frappe.confirm(
+        // In the three-dots menu only, not as a button in the top bar.
+        frm.page.add_menu_item(__("Cancel / Delete Shipment"), () => frappe.confirm(
             __("Delete this shipment? The Sales Order, Delivery Note and Sales Invoice links are released and the CN is cleared from the order and invoice, so they can be cancelled and deleted. Settled or delivered shipments cannot be deleted."),
             async () => {
                 await frappe.call({
