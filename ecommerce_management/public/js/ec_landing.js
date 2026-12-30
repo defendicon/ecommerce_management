@@ -21,8 +21,15 @@
     let redirecting = false;
 
     function is_ecommerce_workspace(route) {
-        if (!route || route.length !== 2) return false;
+        if (!route) return false;
         const normalized = route.map(part => String(part).toLowerCase());
+        /* The short page route alone (/desk/ec-dashboard) renders the
+           workspace in Frappe v16; the working route is module-prefixed
+           (/desk/ecommerce-management/ec-dashboard), so redirect that
+           form too. */
+        if (normalized.length === 1 && normalized[0] === "ec-dashboard")
+            return true;
+        if (normalized.length !== 2) return false;
         return WORKSPACE_ROUTES.some(
             known => known[0] === normalized[0] &&
                      known[1] === normalized[1]);
@@ -36,11 +43,14 @@
             if (!roles.some(role => DASHBOARD_ROLES.includes(role))) return;
             redirecting = true;
             if (window.history && history.replaceState) {
+                const desk = location.pathname.indexOf("/desk");
+                const base = desk >= 0
+                    ? location.pathname.slice(0, desk + 5) : "/desk";
                 history.replaceState(
                     null, "",
-                    location.pathname.replace(/[^/]*$/, "ec-dashboard"));
+                    base + "/ecommerce-management/ec-dashboard");
             }
-            frappe.set_route("ec-dashboard");
+            frappe.set_route("ecommerce-management", "ec-dashboard");
             setTimeout(() => { redirecting = false; }, 1000);
         } catch (error) {
             redirecting = false;

@@ -19,9 +19,32 @@ class DashboardLanding(unittest.TestCase):
         js = (package / "public/js/ec_landing.js").read_text()
         # Exact workspace route only, dashboard roles only, Back-safe.
         self.assertIn('"ecommerce management"', js)
-        self.assertIn("route.length !== 2", js)
         self.assertIn("replaceState", js)
-        self.assertIn('frappe.set_route("ec-dashboard")', js)
+        # Working route is module-prefixed; the short form renders the
+        # workspace in Frappe v16 and must also redirect.
+        self.assertIn(
+            'frappe.set_route("ecommerce-management", "ec-dashboard")', js)
+        self.assertIn('"/ecommerce-management/ec-dashboard"', js)
+        self.assertIn('normalized[0] === "ec-dashboard"', js)
+        self.assertNotIn('frappe.set_route("ec-dashboard")', js)
+
+    def test_dialog_styles_injected_by_js_with_dark_tagging(self):
+        package = Path(__file__).resolve().parents[1] / "ecommerce_management"
+        hooks = (package / "hooks.py").read_text()
+        # Styles load before landing/dialogs via app_include_js.
+        self.assertLess(hooks.index("ec_styles.js"),
+                        hooks.index("ec_landing.js"))
+        js = (package / "public/js/ec_styles.js").read_text()
+        css = (package / "public/css/ecommerce_management.css").read_text()
+        for selector in (".ec-summary", ".ec-table th", ".ec-tab",
+                         ".ec-search", ".ec-badge-red", ".ec-kpi",
+                         ".ec-ui.ec-dark"):
+            self.assertIn(selector, js)
+            self.assertIn(selector, css)
+        for marker in ("ec-ui-styles", "ec-dark", "data-theme-mode",
+                       "prefers-color-scheme", "MutationObserver",
+                       "localStorage"):
+            self.assertIn(marker, js)
 
     def test_dashboard_is_fluid_full_width(self):
         package = Path(__file__).resolve().parents[1] / "ecommerce_management"

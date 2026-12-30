@@ -477,7 +477,10 @@ and are cut from a later payout like other credit charges.
 ### 7.6 Dashboard
 
 Opening **Ecommerce Management** lands directly on the **Dashboard**
-(also at `/desk/ec-dashboard`) — the workspace route redirects there for
+(also at `/desk/ecommerce-management/ec-dashboard`; note the short
+`/desk/ec-dashboard` link alone renders the workspace in Frappe v16,
+so always use the full module-prefixed link) — the workspace route
+redirects there for
 dashboard roles, so there is no shortcut grid to click through first.
 Every workspace shortcut is also a quick action on the dashboard, and
 the layout is fluid full-width (capped and centred only on very wide
@@ -510,7 +513,7 @@ the EC Settings company/customer, with historical parcels excluded:
 
 To land on it at login, set your user home page / default workspace to
 Ecommerce Management — the dashboard opens by itself — or bookmark
-`/desk/ec-dashboard`.
+`/desk/ecommerce-management/ec-dashboard`.
 
 ## 8. Cleaning up past parcels (historical clearance and cutover)
 
@@ -592,7 +595,7 @@ recreating history.
 | Dashboard loads but looks unstyled (KPI text in plain strips, chart weeks stacked) | The desk is serving a stale CSS asset bundle from before the dashboard styles existed. The page now also injects its own styles, so updating the branch, `bench build --app ecommerce_management`, clear-cache, restart and hard-refresh (**Ctrl+Shift+R**) fixes it; if it persists, check the browser network tab for a 404 on `/assets/ecommerce_management/css/ecommerce_management.css`. |
 | Opening Ecommerce Management shows shortcuts, or dashboard is narrow with empty space on the right | Update the branch, `bench build --app ecommerce_management`, clear cache, restart, hard-refresh (**Ctrl+Shift+R**). The workspace route redirects to the dashboard and the dashboard is fluid full-width; a stale asset bundle keeps the old behaviour. |
 | Dashboard exceptions look like every parcel (e.g. 83 / 83) | Older builds counted every parcel without a shipment as a missing invoice. Current builds count only unmatched parcels and real differences, and drop CNs that have since gained a shipment (including the historical archive). Update, clear cache, restart, hard-refresh. |
-| Dialogs white/unreadable in dark theme (summary box, table header) | The desk theme leaves some background variables light while text turns light. Current CSS forces explicit dark surfaces for every Ecommerce component and dialog shell in dark mode. Update, `bench build --app ecommerce_management`, clear cache, restart, hard-refresh. |
+| Dialogs white/unreadable in dark theme (summary box, table header) | The desk theme leaves some background variables light while text turns light. Dialog styles are injected by JS (`ec_styles.js`) with explicit dark surfaces and JS dark-mode detection, so they no longer depend on the CSS asset bundle being fresh. Update, `bench build --app ecommerce_management`, clear cache, restart, hard-refresh (**Ctrl+Shift+R**). If a bookmark opens the shortcut grid, it is the short `/desk/ec-dashboard` link — use `/desk/ecommerce-management/ec-dashboard`. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
 
 ## 10. Safety rules

@@ -330,3 +330,41 @@
     border: 1px solid rgba(255, 152, 0, .55); border-radius: 8px;
     padding: 10px 12px; margin-bottom: 10px;
 }
+
+/* JS-tagged dark scope: ec_styles.js detects dark mode robustly (theme
+   attributes/classes, stored theme, system preference) and tags every
+   .ec-ui container with .ec-dark, so these rules apply even when the
+   desk theme exposes no dark attribute/class the selectors above match. */
+.ec-ui.ec-dark, .ec-search-panel.ec-dark {
+    --ec-surface: #232323; --ec-surface-2: #2b2b2b;
+    --ec-text: #f5f5f5; --ec-muted: #bdbdbd; --ec-border: #3f3f3f;
+    color: #f5f5f5;
+}
+.ec-ui.ec-dark :is(.ec-summary, .ec-table-wrap, .ec-table th, .ec-tab,
+    .ec-kpi, .ec-panel, .ec-search input, .ec-search-panel,
+    input, select, textarea) {
+    background-color: #232323; color: #f5f5f5; border-color: #3f3f3f;
+}
+.ec-ui.ec-dark :is(.ec-summary, .ec-table th) { background-color: #2b2b2b; }
+.ec-ui.ec-dark .ec-table td { color: #f5f5f5; border-color: #3f3f3f; }
+.ec-ui.ec-dark .ec-tab.active {
+    background-color: var(--primary, #2490ef); color: #ffffff;
+}
+.ec-ui.ec-dark :is(.btn-default, .btn:not(.btn-primary)) {
+    background-color: #2b2b2b; color: #f5f5f5; border-color: #3f3f3f;
+}
+.ec-ui.ec-dark :is(.ec-muted, .ec-note, .ec-kpi-label, .ec-kpi-sub,
+    .ec-section-title, .ec-chart-label, .ec-chart-money, .ec-empty,
+    .ec-selected-count) { color: #bdbdbd; }
+.ec-ui.ec-dark .ec-badge-green { color: #6fdc8c; }
+.ec-ui.ec-dark .ec-badge-blue { color: #7ab8f5; }
+.ec-ui.ec-dark .ec-badge-amber { color: #ffbe55; }
+.ec-ui.ec-dark .ec-badge-red { color: #ff8585; }
+.modal-content:has(.ec-ui.ec-dark),
+.modal-content:has(.ec-ui.ec-dark)
+    :is(.modal-header, .modal-body, .modal-footer) {
+    background-color: #1c1c1c; color: #f5f5f5; border-color: #3f3f3f;
+}
+.modal-content:has(.ec-ui.ec-dark) :is(.modal-title, label, .control-label) {
+    color: #f5f5f5;
+}
