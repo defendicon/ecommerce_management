@@ -481,11 +481,18 @@ Opening **Ecommerce Management** shows a **Dashboard** shortcut first
 the EC Settings company/customer, with historical parcels excluded:
 
 - **COD still to receive** — delivered parcels not yet on a submitted
-  settlement, with count.
+  settlement, with count. When Historical Clearance has been run, the
+  headline figure includes its opening balance (past delivered COD not
+  yet paid) and the card says so — *from historical clearance* when no
+  live parcels exist yet, *incl. historical opening balance* once they
+  do — so a freshly cleared store does not show a misleading zero.
 - **COD collected this month** — gross on submitted settlements posted
   this month, plus how many settlements are still draft.
 - **Delivery charges open** — unpaid credit-terms charges (fees minus
-  cutting already deducted), including the return-charges part.
+  cutting already deducted), including the return-charges part and,
+  labelled the same way, the historical-clearance opening charges.
+  Re-run Historical Clearance once the opening parcels settle so the
+  opening part drops away instead of double counting.
 - **Pending dispatch** — imported Shopify orders with no shipment yet,
   plus orders imported today / this week.
 - Last 8 weeks delivered vs returns bars with gross COD collected per
@@ -578,6 +585,7 @@ recreating history.
 | Lump cutting exceeds open charges | The handwritten deduction is larger than unpaid credit charges recorded in ERP. Check for shipments booked outside the app or fees recorded with different terms. |
 | Settlement will not post: difference | Cash received differs from expected by more than the rounding tolerance, or no rounding account is configured. Verify Payment ID, CN list, withholding and lump cutting against the voucher. |
 | Dashboard blank, missing, or shortcut not shown | Update the branch, then `bench --site <site> migrate` (syncs the `ec-dashboard` page and workspace), `bench build --app ecommerce_management`, `bench --site <site> clear-cache`, `bench restart`, and hard-refresh (**Ctrl+Shift+R**). Check with `verify_install` — it now also requires the Page. |
+| Dashboard loads but looks unstyled (KPI text in plain strips, chart weeks stacked) | The desk is serving a stale CSS asset bundle from before the dashboard styles existed. The page now also injects its own styles, so updating the branch, `bench build --app ecommerce_management`, clear-cache, restart and hard-refresh (**Ctrl+Shift+R**) fixes it; if it persists, check the browser network tab for a 404 on `/assets/ecommerce_management/css/ecommerce_management.css`. |
 | Dialogs white/unreadable in dark theme (summary box, table header) | The desk theme leaves some background variables light while text turns light. Current CSS forces explicit dark surfaces for every Ecommerce component and dialog shell in dark mode. Update, `bench build --app ecommerce_management`, clear cache, restart, hard-refresh. |
 | `git fetch origin` fails on the bench | Your remote has another name (often `upstream`). Run `git remote -v` and use that name. |
 

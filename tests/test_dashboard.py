@@ -131,6 +131,29 @@ class SummarizeTest(unittest.TestCase):
             "CN-2 | Delivered | - | fee\n")
         self.assertEqual(counts, {"total": 2, "missing_invoice": 1})
 
+    def test_headline_includes_opening_balance(self):
+        clearance = dict(cod_open=Decimal("6900"), charges_open=Decimal("9233.02"),
+                         return_charges_open=Decimal("5147.53"),
+                         delivered_not_cleared=3, return_charges_open_count=18)
+        # No live parcels yet: headline is the opening balance alone.
+        kpi = self.api.headline_kpis(self.api.summarize_shipments([]),
+                                     clearance)
+        self.assertEqual(kpi["cod_headline"], Decimal("6900.00"))
+        self.assertEqual(kpi["cod_headline_count"], 3)
+        self.assertEqual(kpi["charges_headline"], Decimal("9233.02"))
+        self.assertEqual(kpi["returns_headline_count"], 18)
+        # Live parcels add on top, opening kept separate for labelling.
+        live = self.api.summarize_shipments([
+            row("Delivered", count=1, cod="1000", fee="250")])
+        kpi = self.api.headline_kpis(live, clearance)
+        self.assertEqual(kpi["cod_headline"], Decimal("7900.00"))
+        self.assertEqual(kpi["cod_opening"], Decimal("6900.00"))
+        self.assertEqual(kpi["charges_headline"], Decimal("9483.02"))
+        # No clearance run: headline equals live figures.
+        kpi = self.api.headline_kpis(live, None)
+        self.assertEqual(kpi["cod_headline"], Decimal("1000.00"))
+        self.assertEqual(kpi["cod_opening"], Decimal("0.00"))
+
     def test_setup_hints(self):
         hints = self.api.setup_hints({})
         self.assertEqual(len(hints), 3)

@@ -167,6 +167,38 @@ def clearance_opening(summary_text):
         return None
 
 
+def headline_kpis(kpi, clearance):
+    """Headline COD/charges including the historical opening balance.
+
+    Live shipments exclude historical parcels, so the clearance opening
+    balance (delivered COD not yet paid, charges not yet cut) is added
+    on top and labelled by the page; without it a freshly cleared store
+    would show headline zeros while money is still open. Re-run
+    Historical Clearance once those opening parcels settle so the
+    opening part drops away instead of double counting.
+    """
+    opening_cod = money((clearance or {}).get("cod_open") or 0)
+    opening_charges = money((clearance or {}).get("charges_open") or 0)
+    opening_returns = money(
+        (clearance or {}).get("return_charges_open") or 0)
+    return {
+        **kpi,
+        "cod_opening": opening_cod,
+        "cod_headline": money(kpi.get("cod_to_receive") or 0) + opening_cod,
+        "cod_headline_count": int(kpi.get("cod_to_receive_count") or 0) +
+            int((clearance or {}).get("delivered_not_cleared") or 0),
+        "charges_opening": opening_charges,
+        "charges_headline": money(kpi.get("charges_open") or 0) +
+            opening_charges,
+        "returns_opening_charges": opening_returns,
+        "returns_headline_charges":
+            money(kpi.get("returns_open_charges") or 0) + opening_returns,
+        "returns_headline_count":
+            int(kpi.get("returns_open_count") or 0) +
+            int((clearance or {}).get("return_charges_open_count") or 0),
+    }
+
+
 def exception_counts(exceptions_text):
     """Top exceptions from a booking review: total and missing-invoice lines."""
     lines = [line for line in str(exceptions_text or "").splitlines()
@@ -240,7 +272,7 @@ def get_dashboard():
     today = getdate(nowdate())
     result = {
         "today": str(today), "hints": hints,
-        "kpi": summarize_shipments([]),
+        "kpi": headline_kpis(summarize_shipments([]), None),
         "settlements": summarize_settlements([]),
         "orders": {"imported_today": 0, "imported_week": 0,
                    "pending_dispatch": 0},
@@ -334,4 +366,5 @@ def get_dashboard():
             result["clearance"]["review"] = review.name
         result["exceptions"] = {**exception_counts(review.get("exceptions")),
                                 "review": review.name}
+    result["kpi"] = headline_kpis(result["kpi"], result["clearance"])
     return _jsonable(result)
